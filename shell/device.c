@@ -1,0 +1,145 @@
+/* Tablet backend: DRM dumb buffer for output, evdev for touch. No external libraries. */
+#ifdef __linux__
+#include "device.h"
+#include <drm/drm.h>
+#include <drm/drm_mode.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <net/if.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+static int fd, touch_fd = -1, pw, ph, rotate;
+static uint32_t pitch, fb_id;
+static uint8_t *map;
+static int W, H;
+
+static uint32_t tick(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+
+static int drm_open(const char *path) {
+    fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return 0;
+    struct drm_mode_card_res res; memset(&res, 0, sizeof res);
+    uint32_t crtcs[8], conns[8], encs[8], fbs[8];
+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) || !res.count_connectors || !res.count_crtcs
+        || res.count_crtcs > 8 || res.count_connectors > 8 || res.count_encoders > 8 || res.count_fbs > 8) { close(fd); return 0; }
+    res.crtc_id_ptr = (uintptr_t)crtcs; res.connector_id_ptr = (uintptr_t)conns;
+    res.encoder_id_ptr = (uintptr_t)encs; res.fb_id_ptr = (uintptr_t)fbs;
+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res)) { close(fd); return 0; }
+    for (unsigned i = 0; i < res.count_connectors; i++) {
+        static struct drm_mode_modeinfo modes[64];
+        struct drm_mode_get_connector c; memset(&c, 0, sizeof c);
+        c.connector_id = conns[i];
+        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &c) || !c.count_modes || c.count_modes > 64) continue;
+        c.modes_ptr = (uintptr_t)modes; c.count_props = 0; c.count_encoders = 0;
+        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &c) || c.connection != 1) continue;
+        pw = modes[0].hdisplay; ph = modes[0].vdisplay;
+        struct drm_mode_create_dumb cd = { .width = pw, .height = ph, .bpp = 32 };
+        if (ioctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &cd)) break;
+        pitch = cd.pitch;
+        struct drm_mode_fb_cmd fc = { .width = pw, .height = ph, .pitch = pitch, .bpp = 32, .depth = 24, .handle = cd.handle };
+        if (ioctl(fd, DRM_IOCTL_MODE_ADDFB, &fc)) break;
+        fb_id = fc.fb_id;
+        struct drm_mode_map_dumb md = { .handle = cd.handle };
+        if (ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &md)) break;
+        map = mmap(0, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, md.offset);
+        if (map == MAP_FAILED) break;
+        memset(map, 0, cd.size);
+        struct drm_mode_crtc sc; memset(&sc, 0, sizeof sc);
+        sc.crtc_id = crtcs[0]; sc.fb_id = fb_id; sc.set_connectors_ptr = (uintptr_t)&conns[i];
+        sc.count_connectors = 1; sc.mode = modes[0]; sc.mode_valid = 1;
+        if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &sc)) { perror("SETCRTC"); break; }
+        fprintf(stderr, "display %s %dx%d pitch %u\n", path, pw, ph, pitch);
+        return 1;
+    }
+    close(fd); return 0;
+}
+
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
+    const uint32_t *src = (const uint32_t *)px;
+    for (int y = a->y1; y <= a->y2; y++)
+        for (int x = a->x1; x <= a->x2; x++) {
+            int dx = x, dy = y;
+            if (rotate == 90)       { dx = pw - 1 - y; dy = x; }
+            else if (rotate == 180) { dx = pw - 1 - x; dy = ph - 1 - y; }
+            else if (rotate == 270) { dx = y; dy = ph - 1 - x; }
+            ((uint32_t *)(map + dy * pitch))[dx] = src[y * W + x];
+        }
+    if (lv_display_flush_is_last(d)) {
+        struct drm_mode_fb_dirty_cmd dc = { .fb_id = fb_id };
+        ioctl(fd, DRM_IOCTL_MODE_DIRTYFB, &dc);
+    }
+    lv_display_flush_ready(d);
+}
+
+static void read_touch(lv_indev_t *in, lv_indev_data_t *data) {
+    static int rx, ry, down;
+    static struct input_absinfo ax, ay;
+    if (!ax.maximum) {
+        ioctl(touch_fd, EVIOCGABS(ABS_MT_POSITION_X), &ax);
+        ioctl(touch_fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay);
+        fprintf(stderr, "touch range %d x %d\n", ax.maximum, ay.maximum);
+    }
+    struct input_event e; int slot0 = 1;
+    while (read(touch_fd, &e, sizeof e) == sizeof e) {
+        if (e.type == EV_ABS && e.code == ABS_MT_SLOT) slot0 = e.value == 0;
+        else if (e.type == EV_ABS && slot0 && e.code == ABS_MT_POSITION_X) rx = e.value;
+        else if (e.type == EV_ABS && slot0 && e.code == ABS_MT_POSITION_Y) ry = e.value;
+        else if (e.type == EV_KEY && e.code == BTN_TOUCH) down = e.value;
+    }
+    int x = rx * pw / (ax.maximum + 1), y = ry * ph / (ay.maximum + 1), lx = x, ly = y;
+    if (rotate == 90)       { lx = y; ly = pw - 1 - x; }
+    else if (rotate == 180) { lx = pw - 1 - x; ly = ph - 1 - y; }
+    else if (rotate == 270) { lx = ph - 1 - y; ly = x; }
+    data->point.x = lx; data->point.y = ly;
+    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void loopback_up(void) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    struct ifreq r; memset(&r, 0, sizeof r); strcpy(r.ifr_name, "lo");
+    if (!ioctl(s, SIOCGIFFLAGS, &r)) { r.ifr_flags |= IFF_UP | IFF_RUNNING; ioctl(s, SIOCSIFFLAGS, &r); }
+    close(s);
+}
+
+lv_display_t *device_init(int *sw, int *sh) {
+    loopback_up();
+    char path[64]; int ok = 0;
+    for (int i = 0; i < 4 && !ok; i++) { snprintf(path, sizeof path, "/dev/dri/card%d", i); ok = drm_open(path); }
+    if (!ok) { fprintf(stderr, "no usable display\n"); return NULL; }
+    const char *r = getenv("TABDECK_ROTATE");
+    rotate = r ? atoi(r) : (pw < ph ? 90 : 0);
+    W = (rotate % 180) ? ph : pw; H = (rotate % 180) ? pw : ph;
+    *sw = W; *sh = H;
+    lv_tick_set_cb(tick);
+    lv_display_t *d = lv_display_create(W, H);
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_XRGB8888);
+    lv_display_set_buffers(d, malloc(W * H * 4), NULL, W * H * 4, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(d, flush);
+    for (int i = 0; i < 16 && touch_fd < 0; i++) {
+        char name[128] = "";
+        snprintf(path, sizeof path, "/dev/input/event%d", i);
+        int t = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (t < 0) continue;
+        ioctl(t, EVIOCGNAME(sizeof name), name);
+        if (strstr(name, "ouch")) { touch_fd = t; fprintf(stderr, "touch %s (%s)\n", path, name); }
+        else close(t);
+    }
+    if (touch_fd >= 0) {
+        lv_indev_t *in = lv_indev_create();
+        lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_read_cb(in, read_touch);
+    }
+    return d;
+}
+#endif

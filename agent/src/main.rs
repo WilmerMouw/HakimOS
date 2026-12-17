@@ -1,0 +1,199 @@
+mod audio;
+mod input;
+mod studio;
+
+use serde_json::{json, Map, Value};
+use std::io::ErrorKind;
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
+use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tungstenite::{Error, Message};
+
+const SLOTS: usize = 4;
+// Which program sits on which per-app slider. Slots stay put while the program lives.
+static APP_SLOTS: Mutex<[Option<String>; SLOTS]> = Mutex::new([None, None, None, None]);
+
+fn profile_path() -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    exe.parent().unwrap().join("../profiles/default.json")
+}
+
+fn load_profile() -> Result<Value, String> {
+    let text = std::fs::read_to_string(profile_path()).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// Only actions that appear in the profile on this PC may be triggered.
+fn allowed(profile: &Value, action: &str) -> bool {
+    profile["pages"].as_array().into_iter().flatten().any(|p| {
+        p["widgets"].as_array().into_iter().flatten().any(|w| w["action"].as_str() == Some(action))
+    })
+}
+
+fn perform(action: &str, value: Option<f64>) -> Result<(), String> {
+    let pct = || value.map(|x| x.clamp(0.0, 100.0).round() as u32).ok_or("missing value".to_string());
+    match action {
+        "volume.set" => audio::set(false, pct()?),
+        "mic.set" => audio::set(true, pct()?),
+        "volume.mute_toggle" => audio::toggle_mute(false),
+        "mic.mute_toggle" => audio::toggle_mute(true),
+        "system.lock" => input::lock(),
+        a => {
+            if let Some(k) = a.strip_prefix("keys:") {
+                input::keys(k)
+            } else if let Some(t) = a.strip_prefix("run:") {
+                input::run(t)
+            } else if let Some(i) = a.strip_prefix("app.set:").and_then(|i| i.parse::<usize>().ok()) {
+                let name = APP_SLOTS.lock().unwrap().get(i).cloned().flatten();
+                match name {
+                    Some(n) => audio::set_app(&n, pct()?),
+                    None => Ok(()),
+                }
+            } else {
+                Err(format!("unknown action {a:?}"))
+            }
+        }
+    }
+}
+
+fn state() -> Value {
+    let mut m = Map::new();
+    if let Ok((v, muted)) = audio::get(false) {
+        m.insert("volume".into(), v.into());
+        m.insert("muted".into(), muted.into());
+    }
+    if let Ok((v, muted)) = audio::get(true) {
+        m.insert("mic".into(), v.into());
+        m.insert("mic_muted".into(), muted.into());
+    }
+    let apps = audio::apps().unwrap_or_default();
+    let mut slots = APP_SLOTS.lock().unwrap();
+    for s in slots.iter_mut() {
+        if s.as_ref().is_some_and(|n| !apps.iter().any(|a| &a.name == n)) {
+            *s = None;
+        }
+    }
+    for a in &apps {
+        if !slots.iter().any(|s| s.as_deref() == Some(&a.name)) {
+            if let Some(free) = slots.iter_mut().find(|s| s.is_none()) {
+                *free = Some(a.name.clone());
+            }
+        }
+    }
+    for (i, s) in slots.iter().enumerate() {
+        let app = s.as_ref().and_then(|n| apps.iter().find(|a| &a.name == n));
+        m.insert(format!("app{i}.name"), app.map(|a| a.name.clone()).unwrap_or_default().into());
+        m.insert(format!("app{i}"), app.map(|a| a.volume as i64).unwrap_or(-1).into());
+    }
+    json!({"type": "state", "values": m})
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("--get") => return println!("{:?}", audio::get(false)),
+        Some("--state") => return println!("{}", state()),
+        Some("--studio") => return studio::open(),
+        Some("--set") => {
+            let p = args.get(2).and_then(|s| s.parse().ok()).expect("--set <0-100>");
+            return audio::set(false, p).unwrap();
+        }
+        _ => {}
+    }
+    let addr = args.get(1).cloned().unwrap_or("127.0.0.1:8787".into());
+    let listener = TcpListener::bind(&addr).expect("cannot bind");
+    println!("tabdeck-agent listening on ws://{addr}");
+    let port = addr.rsplit(':').next().unwrap_or("8787").to_string();
+    std::thread::spawn(move || usb_link(port));
+    std::thread::spawn(studio::serve);
+    for stream in listener.incoming().flatten() {
+        std::thread::spawn(move || serve(stream));
+    }
+}
+
+// Keeps the USB tunnel to the tablet alive; it is lost on every replug or tablet reboot.
+fn usb_link(port: String) {
+    let name = if cfg!(windows) { "adb.exe" } else { "adb" };
+    let bundled = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("platform-tools").join(name)));
+    let adb = bundled.filter(|p| p.exists()).unwrap_or(name.into());
+    let spec = format!("tcp:{port}");
+    loop {
+        let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
+fn serve(stream: TcpStream) {
+    // Web pages can open WebSockets to localhost; they always send Origin, the shell never does.
+    let check = |req: &Request, resp: Response| {
+        if req.headers().contains_key("origin") {
+            let mut e = ErrorResponse::new(None);
+            *e.status_mut() = tungstenite::http::StatusCode::FORBIDDEN;
+            Err(e)
+        } else {
+            Ok(resp)
+        }
+    };
+    let Ok(mut ws) = tungstenite::accept_hdr(stream, check) else { return };
+    let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(15)));
+    println!("tab connected");
+    let mut profile = Value::Null;
+    let mut stamp: Option<SystemTime> = None;
+    let mut sent = Value::Null;
+    let mut next_poll = Instant::now();
+    let mut next_file = Instant::now();
+    'conn: loop {
+        if Instant::now() >= next_file {
+            next_file = Instant::now() + Duration::from_millis(500);
+            let now = std::fs::metadata(profile_path()).and_then(|m| m.modified()).ok();
+            if now != stamp {
+                stamp = now;
+                match load_profile() {
+                    Ok(p) => {
+                        let msg = json!({"type": "profile", "profile": p}).to_string();
+                        if ws.send(Message::Text(msg)).is_err() {
+                            break;
+                        }
+                        profile = p;
+                        sent = Value::Null;
+                        next_poll = Instant::now();
+                    }
+                    Err(e) => eprintln!("profile: {e}"),
+                }
+            }
+        }
+        match ws.read() {
+            Ok(Message::Text(t)) => {
+                if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                    let a = v["action"].as_str().unwrap_or("");
+                    let r = if allowed(&profile, a) {
+                        perform(a, v["value"].as_f64())
+                    } else {
+                        Err(format!("action {a:?} is not in the profile"))
+                    };
+                    if let Err(e) = r {
+                        eprintln!("{e}");
+                    }
+                    next_poll = Instant::now();
+                }
+            }
+            Ok(Message::Close(_)) => break 'conn,
+            Ok(_) => {}
+            Err(Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => break,
+        }
+        if Instant::now() >= next_poll {
+            next_poll = Instant::now() + Duration::from_millis(120);
+            let s = state();
+            if s != sent {
+                if ws.send(Message::Text(s.to_string())).is_err() {
+                    break;
+                }
+                sent = s;
+            }
+        }
+    }
+    println!("tab disconnected");
+}

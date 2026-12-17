@@ -1,0 +1,7 @@
+/build/
+/agent/target/
+/shell/third_party/
+__pycache__/
+*.img
+*.tar
+studio-token

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="nl">
+<meta charset="utf-8">
+<title>HakimOS Studio</title>
+<style>
+  :root { --bg:#0b0b0d; --panel:#131316; --card:#1f1f23; --line:#2b2b31; --text:#fafafa; --dim:#8b8b94; --accent:#3b82f6; --alert:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:grid; grid-template-columns:220px 1fr 300px; background:var(--bg); color:var(--text); font:14px system-ui; overflow:hidden; }
+  aside { background:var(--panel); padding:16px; display:flex; flex-direction:column; gap:8px; overflow-y:auto; }
+  #left { border-right:1px solid var(--line); } #right { border-left:1px solid var(--line); }
+  h2 { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:14px 0 2px; }
+  button, input, select { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  button { cursor:pointer; text-align:left; } button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); border-color:var(--accent); }
+  button.danger:hover { border-color:var(--alert); }
+  input, select { width:100%; }
+  label { display:flex; flex-direction:column; gap:5px; color:var(--dim); font-size:12px; }
+  label select, label input { color:var(--text); }
+  .row { display:flex; gap:6px; } .row > * { flex:1; text-align:center; }
+  .mods { display:flex; gap:6px; } .mods button { flex:1; text-align:center; padding:7px 2px; }
+  main { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; min-width:0; gap:12px; }
+  #tablet { background:#000; border:14px solid #222; border-radius:26px; width:min(100%, 1080px); }
+  #screen { position:relative; width:100%; aspect-ratio:16/10; background:var(--bg); touch-action:none; user-select:none;
+            background-image:linear-gradient(to right,#ffffff0a 1px,transparent 1px),linear-gradient(to bottom,#ffffff0a 1px,transparent 1px); }
+  .w { position:absolute; padding:3px; cursor:grab; }
+  .w > div { height:100%; background:var(--card); border-radius:12px; border:2px solid transparent; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; overflow:hidden; text-align:center; }
+  .w.sel > div { border-color:var(--accent); }
+  .w b { font-weight:500; } .w i { font-style:normal; font-size:26px; }
+  .w .bar { width:34%; flex:1; max-height:65%; border-radius:10px; background:linear-gradient(#1f2c47 30%, var(--accent) 30%); }
+  .w .ring { width:55%; max-width:150px; aspect-ratio:1; border-radius:50%; border:10px solid var(--accent); border-bottom-color:#27272a; }
+  .handle { position:absolute; right:1px; bottom:1px; width:20px; height:20px; border-radius:50%; background:var(--accent); cursor:nwse-resize; display:none; }
+  .w.sel .handle { display:block; }
+  #status { color:var(--dim); min-height:18px; } #status.err { color:#f87171; }
+  .hint { color:var(--dim); font-size:12px; line-height:1.45; }
+</style>
+
+<aside id="left">
+  <h2>Tabbladen</h2>
+  <div id="pages" style="display:contents"></div>
+  <button id="addPage">+ Nieuw tabblad</button>
+  <h2>Dit tabblad</h2>
+  <label>Naam<input id="pageTitle"></label>
+  <label>Kolommen<input id="cols" type="number" min="1" max="24"></label>
+  <label>Rijen<input id="rows" type="number" min="1" max="16"></label>
+  <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
+  <button id="delPage" class="danger">Tabblad verwijderen</button>
+</aside>
+
+<main>
+  <div id="tablet"><div id="screen"></div></div>
+  <div id="status">laden...</div>
+</main>
+
+<aside id="right">
+  <h2>Toevoegen</h2>
+  <div class="row"><button data-add="button">Knop</button><button data-add="slider">Slider</button><button data-add="knob">Draaiknop</button></div>
+  <div id="inspector" style="display:contents"></div>
+  <h2>&nbsp;</h2>
+  <button id="undo">Ongedaan maken (Ctrl+Z)</button>
+</aside>
+
+<script>
+const token = location.hash.slice(1);
+const ICONS = { "":"—", play:"▶", pause:"⏸", prev:"⏮", next:"⏭", stop:"⏹", mute:"🔇", volume:"🔊", audio:"🎵", home:"🏠", settings:"⚙", copy:"⧉", paste:"📋", cut:"✂", edit:"✎", folder:"📁", image:"🖼", power:"⏻", list:"☰", eye:"👁", video:"🎞", refresh:"⟳", left:"‹", close:"✕", keyboard:"⌨", loop:"🔁", save:"💾", plus:"+", minus:"−" };
+const SLIDES = [
+  ["Master volume", "volume.set", "volume"], ["Microfoon", "mic.set", "mic"],
+  ["Programma 1", "app.set:0", "app0"], ["Programma 2", "app.set:1", "app1"], ["Programma 3", "app.set:2", "app2"], ["Programma 4", "app.set:3", "app3"],
+];
+const KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789", ...Array.from({length:24}, (_, i) => "f" + (i + 1)), "tab", "enter", "esc", "space"];
+const MEDIA = [["media_play","Play / pauze"],["media_prev","Vorige"],["media_next","Volgende"],["media_stop","Stop"]];
+
+let profile, page = 0, sel = null, history = [], saved = "", timer;
+const $ = s => document.querySelector(s);
+const cur = () => profile.pages[page];
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function status(t, err) { $("#status").textContent = t; $("#status").classList.toggle("err", !!err); }
+
+function mark() { const s = JSON.stringify(profile); if (history.at(-1) !== s) { history.push(s); if (history.length > 100) history.shift(); } }
+function changed() {
+  status("opslaan...");
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const body = JSON.stringify(profile);
+    try {
+      const r = await fetch("/api/profile", { method:"PUT", headers:{ "X-Token":token }, body });
+      if (!r.ok) throw new Error(await r.text());
+      saved = body; status("Opgeslagen. Staat op je tablet.");
+    } catch (e) { status("Niet opgeslagen: " + e.message, true); }
+  }, 350);
+}
+function edit(fn) { mark(); fn(); render(); changed(); }
+function undo() {
+  const s = history.pop(); if (!s) return;
+  profile = JSON.parse(s); page = Math.min(page, profile.pages.length - 1); sel = null; render(); changed();
+}
+
+function free(w, x, y, ww, hh) {
+  const g = cur().grid;
+  if (x < 0 || y < 0 || ww < 1 || hh < 1 || x + ww > g.cols || y + hh > g.rows) return false;
+  return cur().widgets.every(o => o === w || x >= o.x + o.w || x + ww <= o.x || y >= o.y + o.h || y + hh <= o.y);
+}
+function add(type) {
+  const g = cur().grid;
+  const sizes = type === "slider" ? [[2,4],[1,2],[1,1]] : type === "knob" ? [[4,4],[2,2],[1,1]] : [[2,2],[1,1]];
+  for (const [ww, hh] of sizes)
+    for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+      if (free(null, x, y, ww, hh)) {
+        const w = type === "button"
+          ? { type, icon:"play", label:"Nieuwe knop", action:"keys:media_play", x, y, w:ww, h:hh }
+          : { type, label:"Master", action:"volume.set", state:"volume", x, y, w:ww, h:hh };
+        edit(() => { cur().widgets.push(w); sel = w; });
+        return;
+      }
+  status("Geen plek meer. Maak iets kleiner of geef dit tabblad meer kolommen of rijen.", true);
+}
+
+function renderScreen() {
+  const s = $("#screen"), g = cur().grid;
+  s.style.backgroundSize = `${100 / g.cols}% ${100 / g.rows}%`;
+  s.replaceChildren(...cur().widgets.map(w => {
+    const inner = el("div");
+    const name = w.label_state ? "naam van programma " + (+w.label_state[3] + 1) : w.label;
+    if (w.type === "button") inner.append(el("i", { textContent: ICONS[w.icon] || "" }), el("b", { textContent: name }));
+    else inner.append(el("b", { textContent: name }), el("span", { className: w.type === "knob" ? "ring" : "bar" }));
+    const box = el("div", { className: "w" + (w === sel ? " sel" : "") }, inner, el("span", { className:"handle" }));
+    const place = () => Object.assign(box.style, { left:100*w.x/g.cols+"%", top:100*w.y/g.rows+"%", width:100*w.w/g.cols+"%", height:100*w.h/g.rows+"%" });
+    place();
+    box.onpointerdown = e => {
+      e.stopPropagation();
+      const resize = e.target.classList.contains("handle"), r = s.getBoundingClientRect();
+      const o = { x:w.x, y:w.y, w:w.w, h:w.h }, before = JSON.stringify(profile);
+      sel = w; renderInspector();
+      s.querySelectorAll(".w").forEach(n => n.classList.toggle("sel", n === box));
+      box.setPointerCapture(e.pointerId);
+      box.onpointermove = m => {
+        const dx = Math.round((m.clientX - e.clientX) / r.width * g.cols), dy = Math.round((m.clientY - e.clientY) / r.height * g.rows);
+        const n = resize ? { ...o, w:o.w+dx, h:o.h+dy } : { ...o, x:o.x+dx, y:o.y+dy };
+        if (free(w, n.x, n.y, n.w, n.h)) { Object.assign(w, n); place(); }
+      };
+      box.onpointerup = () => {
+        box.onpointermove = box.onpointerup = null;
+        if (JSON.stringify(profile) !== before) { history.push(before); changed(); }
+      };
+    };
+    return box;
+  }));
+}
+
+function field(labelText, control) { return el("label", {}, labelText, control); }
+function select(options, value, onchange) {
+  const s = el("select");
+  for (const [v, t] of options) s.append(el("option", { value:v, textContent:t, selected: v === value }));
+  s.onchange = () => onchange(s.value);
+  return s;
+}
+function kindOf(a) {
+  if (a === "volume.mute_toggle" || a === "mic.mute_toggle" || a === "system.lock") return a;
+  if (a.startsWith("run:http")) return "web";
+  if (a.startsWith("run:")) return "program";
+  if (a.startsWith("keys:media_")) return "media";
+  return "keys";
+}
+function setAction(w, action) {
+  w.action = action;
+  if (action === "volume.mute_toggle") w.state = "muted";
+  else if (action === "mic.mute_toggle") w.state = "mic_muted";
+  else delete w.state;
+}
+function renderInspector() {
+  const box = $("#inspector"); box.replaceChildren();
+  const w = sel;
+  if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
+  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop" }[w.type] }));
+  if (!w.label_state) {
+    const t = el("input", { value: w.label || "" });
+    t.onchange = () => edit(() => w.label = t.value);
+    box.append(field("Tekst", t));
+  }
+  if (w.type !== "button") {
+    box.append(field("Regelt", select(SLIDES.map(s => [s[1], s[0]]), w.action, v => edit(() => {
+      const s = SLIDES.find(s => s[1] === v);
+      w.action = s[1]; w.state = s[2];
+      if (v.startsWith("app.set:")) { w.label_state = s[2] + ".name"; delete w.label; }
+      else { delete w.label_state; w.label = s[0]; }
+    }))));
+  } else {
+    box.append(field("Icoon", select(Object.entries(ICONS).map(([k, v]) => [k, v + "  " + (k || "geen")]), w.icon || "", v => edit(() => w.icon = v))));
+    const kind = kindOf(w.action);
+    const defaults = { web:"run:https://", program:"run:notepad.exe", media:"keys:media_play", keys:"keys:ctrl+c" };
+    box.append(field("Wat doet hij", select([
+      ["web","Website openen"],["program","Programma openen"],["keys","Sneltoets"],["media","Muziek bedienen"],
+      ["volume.mute_toggle","Geluid aan / uit"],["mic.mute_toggle","Microfoon aan / uit"],["system.lock","Pc vergrendelen"],
+    ], kind, v => edit(() => setAction(w, defaults[v] || v)))));
+    if (kind === "web" || kind === "program") {
+      const i = el("input", { value: w.action.slice(4), spellcheck:false });
+      i.onchange = () => edit(() => {
+        let v = i.value.trim();
+        if (kind === "web" && v && !/^https?:\/\//.test(v)) v = "https://" + v;
+        w.action = "run:" + v;
+      });
+      box.append(field(kind === "web" ? "Adres" : "Programma of volledig pad", i));
+      if (kind === "program") box.append(el("div", { className:"hint", textContent:"Bijvoorbeeld calc.exe, spotify: of C:\\Program Files\\...\\app.exe (zonder aanhalingstekens)." }));
+    } else if (kind === "media") {
+      box.append(field("Actie", select(MEDIA, w.action.slice(5), v => edit(() => w.action = "keys:" + v))));
+    } else if (kind === "keys") {
+      const parts = w.action.slice(5).split("+"), key = parts.pop();
+      const set = (mods, k) => edit(() => w.action = "keys:" + [...mods, k].join("+"));
+      const mods = el("div", { className:"mods" });
+      for (const m of ["ctrl","shift","alt","win"]) {
+        const b = el("button", { textContent: m[0].toUpperCase() + m.slice(1), className: parts.includes(m) ? "on" : "" });
+        b.onclick = () => set(["ctrl","shift","alt","win"].filter(x => (x === m) !== parts.includes(x)), key);
+        mods.append(b);
+      }
+      box.append(field("Samen met", mods), field("Toets", select(KEYS.map(k => [k, k.toUpperCase()]), key, v => set(parts, v))));
+    }
+  }
+  const del = el("button", { className:"danger", textContent:"Verwijderen" });
+  del.onclick = () => edit(() => { cur().widgets.splice(cur().widgets.indexOf(w), 1); sel = null; });
+  box.append(del);
+}
+
+function render() {
+  $("#pages").replaceChildren(...profile.pages.map((p, i) => {
+    const b = el("button", { textContent: p.title || "(naamloos)", className: i === page ? "on" : "" });
+    b.onclick = () => { page = i; sel = null; render(); };
+    return b;
+  }));
+  $("#pageTitle").value = cur().title; $("#cols").value = cur().grid.cols; $("#rows").value = cur().grid.rows;
+  renderScreen(); renderInspector();
+}
+
+$("#screen").onpointerdown = () => { sel = null; render(); };
+document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add));
+$("#undo").onclick = undo;
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undo(); }
+});
+$("#addPage").onclick = () => {
+  if (profile.pages.length >= 8) return status("Maximaal 8 tabbladen.", true);
+  edit(() => { profile.pages.push({ title:"Nieuw", grid:{ cols:4, rows:3 }, widgets:[] }); page = profile.pages.length - 1; sel = null; });
+};
+$("#delPage").onclick = () => {
+  if (profile.pages.length === 1) return status("Er moet minstens één tabblad blijven.", true);
+  if (cur().widgets.length && !confirm(`Tabblad "${cur().title}" met ${cur().widgets.length} knoppen verwijderen?`)) return;
+  edit(() => { profile.pages.splice(page, 1); page = Math.min(page, profile.pages.length - 1); sel = null; });
+};
+function move(d) {
+  const to = page + d; if (to < 0 || to >= profile.pages.length) return;
+  edit(() => { [profile.pages[page], profile.pages[to]] = [profile.pages[to], profile.pages[page]]; page = to; });
+}
+$("#pageUp").onclick = () => move(-1); $("#pageDown").onclick = () => move(1);
+$("#pageTitle").onchange = e => edit(() => cur().title = e.target.value);
+for (const [id, max] of [["cols", 24], ["rows", 16]]) $("#" + id).onchange = e => {
+  const v = Math.round(+e.target.value), far = Math.max(0, ...cur().widgets.map(w => id === "cols" ? w.x + w.w : w.y + w.h));
+  if (!(v >= 1 && v <= max) || v < far) { render(); return status(v < far ? "Er staan nog knoppen buiten dat raster. Verplaats die eerst." : `Kies 1 tot ${max}.`, true); }
+  edit(() => cur().grid[id] = v);
+};
+
+(async () => {
+  try {
+    const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
+    if (!r.ok) throw new Error(await r.text());
+    profile = await r.json(); render(); status("Alles wat je verandert staat meteen op je tablet.");
+  } catch (e) { status(e.message, true); }
+})();
+</script>
+</html>

@@ -1,0 +1,373 @@
+{
+  "pages": [
+    {
+      "grid": {
+        "cols": 12,
+        "rows": 8
+      },
+      "title": "Geluid",
+      "widgets": [
+        {
+          "action": "volume.set",
+          "h": 6,
+          "label": "Master",
+          "state": "volume",
+          "type": "slider",
+          "w": 2,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "action": "mic.set",
+          "h": 6,
+          "label": "Mic",
+          "state": "mic",
+          "type": "slider",
+          "w": 2,
+          "x": 2,
+          "y": 0
+        },
+        {
+          "action": "app.set:0",
+          "h": 6,
+          "label_state": "app0.name",
+          "state": "app0",
+          "type": "slider",
+          "w": 2,
+          "x": 4,
+          "y": 0
+        },
+        {
+          "action": "app.set:1",
+          "h": 6,
+          "label_state": "app1.name",
+          "state": "app1",
+          "type": "slider",
+          "w": 2,
+          "x": 6,
+          "y": 0
+        },
+        {
+          "action": "app.set:2",
+          "h": 6,
+          "label_state": "app2.name",
+          "state": "app2",
+          "type": "slider",
+          "w": 2,
+          "x": 8,
+          "y": 0
+        },
+        {
+          "action": "app.set:3",
+          "h": 6,
+          "label_state": "app3.name",
+          "state": "app3",
+          "type": "slider",
+          "w": 2,
+          "x": 10,
+          "y": 0
+        },
+        {
+          "action": "volume.mute_toggle",
+          "h": 2,
+          "icon": "mute",
+          "label": "Geluid uit",
+          "state": "muted",
+          "type": "button",
+          "w": 6,
+          "x": 0,
+          "y": 6
+        },
+        {
+          "action": "mic.mute_toggle",
+          "h": 2,
+          "icon": "audio",
+          "label": "Mic uit",
+          "state": "mic_muted",
+          "type": "button",
+          "w": 6,
+          "x": 6,
+          "y": 6
+        }
+      ]
+    },
+    {
+      "grid": {
+        "cols": 12,
+        "rows": 8
+      },
+      "title": "Media",
+      "widgets": [
+        {
+          "action": "volume.set",
+          "h": 8,
+          "label": "Volume",
+          "state": "volume",
+          "type": "knob",
+          "w": 6,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "action": "keys:media_play",
+          "h": 4,
+          "icon": "play",
+          "label": "Play / pauze",
+          "type": "button",
+          "w": 6,
+          "x": 6,
+          "y": 0
+        },
+        {
+          "action": "keys:media_prev",
+          "h": 4,
+          "icon": "prev",
+          "label": "Vorige",
+          "type": "button",
+          "w": 2,
+          "x": 6,
+          "y": 4
+        },
+        {
+          "action": "keys:media_stop",
+          "h": 4,
+          "icon": "stop",
+          "label": "Stop",
+          "type": "button",
+          "w": 2,
+          "x": 8,
+          "y": 4
+        },
+        {
+          "action": "keys:media_next",
+          "h": 4,
+          "icon": "next",
+          "label": "Volgende",
+          "type": "button",
+          "w": 2,
+          "x": 10,
+          "y": 4
+        }
+      ]
+    },
+    {
+      "grid": {
+        "cols": 4,
+        "rows": 2
+      },
+      "title": "Apps",
+      "widgets": [
+        {
+          "action": "run:https://www.google.com",
+          "h": 1,
+          "icon": "home",
+          "label": "Browser",
+          "type": "button",
+          "w": 1,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "action": "run:https://www.youtube.com",
+          "h": 1,
+          "icon": "video",
+          "label": "YouTube",
+          "type": "button",
+          "w": 1,
+          "x": 1,
+          "y": 0
+        },
+        {
+          "action": "run:spotify:",
+          "h": 1,
+          "icon": "audio",
+          "label": "Spotify",
+          "type": "button",
+          "w": 1,
+          "x": 2,
+          "y": 0
+        },
+        {
+          "action": "run:explorer.exe",
+          "h": 1,
+          "icon": "folder",
+          "label": "Verkenner",
+          "type": "button",
+          "w": 1,
+          "x": 3,
+          "y": 0
+        },
+        {
+          "action": "run:calc.exe",
+          "h": 1,
+          "icon": "keyboard",
+          "label": "Rekenmachine",
+          "type": "button",
+          "w": 1,
+          "x": 0,
+          "y": 1
+        },
+        {
+          "action": "run:notepad.exe",
+          "h": 1,
+          "icon": "edit",
+          "label": "Kladblok",
+          "type": "button",
+          "w": 1,
+          "x": 1,
+          "y": 1
+        },
+        {
+          "action": "run:taskmgr.exe",
+          "h": 1,
+          "icon": "list",
+          "label": "Taakbeheer",
+          "type": "button",
+          "w": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "action": "run:ms-settings:",
+          "h": 1,
+          "icon": "settings",
+          "label": "Instellingen",
+          "type": "button",
+          "w": 1,
+          "x": 3,
+          "y": 1
+        }
+      ]
+    },
+    {
+      "grid": {
+        "cols": 4,
+        "rows": 3
+      },
+      "title": "Windows",
+      "widgets": [
+        {
+          "action": "keys:ctrl+c",
+          "h": 1,
+          "icon": "copy",
+          "label": "Kopieer",
+          "type": "button",
+          "w": 1,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "action": "keys:ctrl+v",
+          "h": 1,
+          "icon": "paste",
+          "label": "Plak",
+          "type": "button",
+          "w": 1,
+          "x": 1,
+          "y": 0
+        },
+        {
+          "action": "keys:ctrl+x",
+          "h": 1,
+          "icon": "cut",
+          "label": "Knip",
+          "type": "button",
+          "w": 1,
+          "x": 2,
+          "y": 0
+        },
+        {
+          "action": "keys:ctrl+z",
+          "h": 1,
+          "icon": "left",
+          "label": "Ongedaan",
+          "type": "button",
+          "w": 1,
+          "x": 3,
+          "y": 0
+        },
+        {
+          "action": "keys:ctrl+s",
+          "h": 1,
+          "icon": "save",
+          "label": "Opslaan",
+          "type": "button",
+          "w": 1,
+          "x": 0,
+          "y": 1
+        },
+        {
+          "action": "keys:win+shift+s",
+          "h": 1,
+          "icon": "image",
+          "label": "Screenshot",
+          "type": "button",
+          "w": 1,
+          "x": 1,
+          "y": 1
+        },
+        {
+          "action": "keys:win+d",
+          "h": 1,
+          "icon": "eye",
+          "label": "Bureaublad",
+          "type": "button",
+          "w": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "action": "keys:win+tab",
+          "h": 1,
+          "icon": "loop",
+          "label": "Vensters",
+          "type": "button",
+          "w": 1,
+          "x": 3,
+          "y": 1
+        },
+        {
+          "action": "keys:f5",
+          "h": 1,
+          "icon": "refresh",
+          "label": "Vernieuw",
+          "type": "button",
+          "w": 1,
+          "x": 0,
+          "y": 2
+        },
+        {
+          "action": "keys:ctrl+t",
+          "h": 1,
+          "icon": "plus",
+          "label": "Nieuw tabblad",
+          "type": "button",
+          "w": 1,
+          "x": 1,
+          "y": 2
+        },
+        {
+          "action": "keys:ctrl+w",
+          "h": 1,
+          "icon": "close",
+          "label": "Sluit tabblad",
+          "type": "button",
+          "w": 1,
+          "x": 2,
+          "y": 2
+        },
+        {
+          "action": "system.lock",
+          "h": 1,
+          "icon": "power",
+          "label": "Vergrendel",
+          "type": "button",
+          "w": 1,
+          "x": 3,
+          "y": 2
+        }
+      ]
+    }
+  ],
+  "version": 2
+}
