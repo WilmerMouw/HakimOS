@@ -4,8 +4,8 @@ import pathlib, subprocess, sys
 root = pathlib.Path(__file__).resolve().parent
 lv = root / "shell" / "third_party" / "lvgl"
 srcs = [s for s in sorted((lv / "src").rglob("*.c")) if "drivers" not in s.parts or s.parent.name == "drivers"]
-srcs += [root / "shell" / n for n in ("main.c", "ws.c", "device.c")] + [root / "shell/third_party/cJSON/cJSON.c"]
-args = ["-target", "arm-linux-musleabihf", "-mcpu=cortex_a7", "-static", "-O2", "-s", "-fno-sanitize=undefined",
+srcs += [root / "shell" / n for n in ("main.c", "ws.c", "device.c", "sound.c")] + [root / "shell/third_party/cJSON/cJSON.c"]
+args = ["-target", "arm-linux-musleabihf", "-mcpu=cortex_a7", "-static", "-pthread", "-O2", "-s", "-fno-sanitize=undefined",
         "-DLV_CONF_INCLUDE_SIMPLE", "-Ishell", "-Ishell/third_party/lvgl", "-Ishell/third_party/cJSON"]
 args += [s.relative_to(root).as_posix() for s in srcs] + ["-o", "build/tabdeck-shell-arm"]
 (root / "build" / "arm.rsp").write_text("\n".join('"%s"' % a for a in args))

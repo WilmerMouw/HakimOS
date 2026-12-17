@@ -32,6 +32,18 @@ fn allowed(profile: &Value, action: &str) -> bool {
     })
 }
 
+/// Sent by the tablet's volume keys; stored in the profile so it survives a reboot.
+fn set_sound_volume(value: Option<f64>) -> Result<(), String> {
+    let v = value.ok_or("missing value")?.clamp(0.0, 100.0).round() as u32;
+    let mut p = load_profile()?;
+    let old = p["sounds"]["volume"].as_u64().unwrap_or(50);
+    p["sounds"] = json!({"enabled": v > 0, "volume": if v > 0 { v as u64 } else { old }});
+    let path = profile_path();
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&p).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
 fn perform(action: &str, value: Option<f64>) -> Result<(), String> {
     let pct = || value.map(|x| x.clamp(0.0, 100.0).round() as u32).ok_or("missing value".to_string());
     match action {
@@ -168,7 +180,9 @@ fn serve(stream: TcpStream) {
             Ok(Message::Text(t)) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&t) {
                     let a = v["action"].as_str().unwrap_or("");
-                    let r = if allowed(&profile, a) {
+                    let r = if a == "sound.volume" {
+                        set_sound_volume(v["value"].as_f64())
+                    } else if allowed(&profile, a) {
                         perform(a, v["value"].as_f64())
                     } else {
                         Err(format!("action {a:?} is not in the profile"))

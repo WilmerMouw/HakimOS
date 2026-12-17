@@ -44,6 +44,9 @@
   <label>Rijen<input id="rows" type="number" min="1" max="16"></label>
   <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
   <button id="delPage" class="danger">Tabblad verwijderen</button>
+  <h2>Geluid bij aanraken</h2>
+  <button id="soundOn"></button>
+  <label>Volume<input id="soundVol" type="range" min="5" max="100" step="5"></label>
 </aside>
 
 <main>
@@ -219,7 +222,12 @@ function renderInspector() {
   box.append(del);
 }
 
+function sounds() { return { enabled:true, volume:50, ...profile.sounds }; }
 function render() {
+  const snd = sounds();
+  $("#soundOn").textContent = snd.enabled ? "Aan" : "Uit";
+  $("#soundOn").classList.toggle("on", snd.enabled);
+  $("#soundVol").value = snd.volume;
   $("#pages").replaceChildren(...profile.pages.map((p, i) => {
     const b = el("button", { textContent: p.title || "(naamloos)", className: i === page ? "on" : "" });
     b.onclick = () => { page = i; sel = null; render(); };
@@ -248,6 +256,8 @@ function move(d) {
   const to = page + d; if (to < 0 || to >= profile.pages.length) return;
   edit(() => { [profile.pages[page], profile.pages[to]] = [profile.pages[to], profile.pages[page]]; page = to; });
 }
+$("#soundOn").onclick = () => edit(() => profile.sounds = { ...sounds(), enabled: !sounds().enabled });
+$("#soundVol").onchange = e => edit(() => profile.sounds = { ...sounds(), volume: +e.target.value });
 $("#pageUp").onclick = () => move(-1); $("#pageDown").onclick = () => move(1);
 $("#pageTitle").onchange = e => edit(() => cur().title = e.target.value);
 for (const [id, max] of [["cols", 24], ["rows", 16]]) $("#" + id).onchange = e => {
@@ -256,11 +266,19 @@ for (const [id, max] of [["cols", 24], ["rows", 16]]) $("#" + id).onchange = e =
   edit(() => cur().grid[id] = v);
 };
 
+addEventListener("focus", async () => {
+  if (!profile || JSON.stringify(profile) !== saved) return;
+  const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
+  if (!r.ok) return;
+  profile = await r.json(); saved = JSON.stringify(profile);
+  page = Math.min(page, profile.pages.length - 1); sel = null; render();
+});
+
 (async () => {
   try {
     const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
     if (!r.ok) throw new Error(await r.text());
-    profile = await r.json(); render(); status("Alles wat je verandert staat meteen op je tablet.");
+    profile = await r.json(); saved = JSON.stringify(profile); render(); status("Alles wat je verandert staat meteen op je tablet.");
   } catch (e) { status(e.message, true); }
 })();
 </script>

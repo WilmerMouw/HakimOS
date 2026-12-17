@@ -2,6 +2,14 @@
 
 Maakt van een oude Samsung-tablet een Stream Deck voor je pc: volume (ook per programma), microfoon, media, apps en sneltoetsen. De tablet draait mainline Linux met alleen deze app en hangt via USB aan de pc.
 
+## Wat het kan
+
+- Tabbladen met knoppen, sliders en draaiknoppen, zelf in te delen
+- Volume van Windows, de microfoon en losse programma's
+- Media bedienen, websites en programma's openen, sneltoetsen, pc vergrendelen
+- **Studio**: editor op de pc, wijzigingen staan meteen op de tablet
+- Geluid bij aanraken, met de volumeknoppen van de tablet harder of zachter
+
 ## Onderdelen
 
 | Map / bestand | Wat |

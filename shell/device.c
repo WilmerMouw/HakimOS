@@ -16,6 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
+static int key_fd[4], nkeys;
 static int fd, touch_fd = -1, pw, ph, rotate;
 static uint32_t pitch, fb_id;
 static uint8_t *map;
@@ -112,7 +113,33 @@ static void loopback_up(void) {
     close(s);
 }
 
+int device_volume_keys(void) {
+    int n = 0;
+    struct input_event e;
+    for (int i = 0; i < nkeys; i++)
+        while (read(key_fd[i], &e, sizeof e) == sizeof e)
+            if (e.type == EV_KEY && (e.value == 1 || e.value == 2)) {
+                if (e.code == KEY_VOLUMEUP) n++;
+                else if (e.code == KEY_VOLUMEDOWN) n--;
+            }
+    return n;
+}
+
+static void open_volume_keys(void) {
+    for (int i = 0; i < 16 && nkeys < 4; i++) {
+        char path[64]; unsigned char bits[32] = {0};
+        snprintf(path, sizeof path, "/dev/input/event%d", i);
+        int t = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (t < 0) continue;
+        ioctl(t, EVIOCGBIT(EV_KEY, sizeof bits), bits);
+        #define HAS(k) (bits[(k) / 8] & 1 << ((k) % 8))
+        if (HAS(KEY_VOLUMEUP) || HAS(KEY_VOLUMEDOWN)) key_fd[nkeys++] = t; else close(t);
+        #undef HAS
+    }
+}
+
 lv_display_t *device_init(int *sw, int *sh) {
+    open_volume_keys();
     loopback_up();
     char path[64]; int ok = 0;
     for (int i = 0; i < 4 && !ok; i++) { snprintf(path, sizeof path, "/dev/dri/card%d", i); ok = drm_open(path); }

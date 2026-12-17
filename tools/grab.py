@@ -4,17 +4,23 @@ adb = str(pathlib.Path(__file__).resolve().parents[1] / "build" / "platform-tool
 sh = lambda c: subprocess.check_output([adb, "shell", c], text=True)
 pid = sh("pidof tabdeck").split()[0]
 W, H = 1280, 800
-# LVGL's full-screen draw buffer: an anonymous mapping of just over W*H*4 bytes.
-start = None
+# LVGL's full-screen draw buffer lives in a large anonymous mapping. It is found by its
+# first rows, which are always the background colour.
+raw, size = None, W * H * 4
 for l in sh(f"cat /proc/{pid}/maps").splitlines():
     f = l.split()
     lo, hi = (int(v, 16) for v in f[0].split("-"))
-    # first large allocation of the process, so it sits at the top of this mapping
-    if len(f) == 5 and f[1] == "rw-p" and W * H * 4 <= hi - lo:
-        start = hi - (W * H * 4 // 4096 + 113) * 4096; break
-assert start, "draw buffer not found"
-raw = subprocess.check_output([adb, "exec-out", f"dd if=/proc/{pid}/mem bs=4096 skip={start // 4096} count={W * H // 1024 + 1} 2>/dev/null"])
-raw = raw[16:]
+    if len(f) != 5 or f[1] != "rw-p" or hi - lo < size:
+        continue
+    mem = subprocess.check_output([adb, "exec-out", f"dd if=/proc/{pid}/mem bs=4096 skip={lo // 4096} count={(hi - lo) // 4096} 2>/dev/null"])
+    for px in (b"\x0d\x0b\x0b\xff", b"\x0d\x0b\x0b\x00"):
+        at = mem.find(px * (W * 6))
+        if at >= 0 and at + size <= len(mem):
+            raw = mem[at:at + size]
+            break
+    if raw:
+        break
+assert raw, "draw buffer not found"
 out = bytearray()
 for y in range(H):
     out.append(0)
