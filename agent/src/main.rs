@@ -230,6 +230,13 @@ fn serve(stream: TcpStream) {
     let Ok(mut ws) = tungstenite::accept_hdr(stream, check) else { return };
     let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(15)));
     println!("tab connected");
+    struct ViewGuard;
+    impl Drop for ViewGuard {
+        fn drop(&mut self) {
+            ext::set_view(-1);
+        }
+    }
+    let _view_guard = ViewGuard;
     let mut profile = Value::Null;
     let mut stamp: Option<SystemTime> = None;
     let mut sent = Value::Null;
@@ -336,6 +343,10 @@ fn serve(stream: TcpStream) {
                 if let Ok(v) = serde_json::from_str::<Value>(&t) {
                     if v["type"] == "draw" {
                         overlay::handle(&v);
+                        continue;
+                    }
+                    if v["type"] == "view" {
+                        ext::set_view(v["page"].as_i64().unwrap_or(-1));
                         continue;
                     }
                     if v["type"] == "hello" {

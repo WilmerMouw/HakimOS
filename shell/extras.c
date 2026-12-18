@@ -2,6 +2,11 @@
 #include "sound.h"
 #include "ws.h"
 #include "device.h"
+#include "land_data.h"
+#include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,6 +182,12 @@ static const char *vstr(cJSON *v, const char *prefix, const char *key, const cha
     cJSON *i = cJSON_GetObjectItem(v, k);
     return cJSON_IsString(i) ? i->valuestring : def;
 }
+static double vdbl(cJSON *v, const char *prefix, const char *key, double def) {
+    char k[80];
+    snprintf(k, sizeof k, "%s.%s", prefix, key);
+    cJSON *i = cJSON_GetObjectItem(v, k);
+    return cJSON_IsNumber(i) ? i->valuedouble : def;
+}
 static int vnum(cJSON *v, const char *prefix, const char *key, int def) {
     char k[80];
     snprintf(k, sizeof k, "%s.%s", prefix, key);
@@ -185,8 +196,10 @@ static int vnum(cJSON *v, const char *prefix, const char *key, int def) {
 }
 
 static void music_values(cJSON *values);
+static void map_values(cJSON *values);
 void extras_values(cJSON *values) {
     music_values(values);
+    map_values(values);
     for (int n = 0; n < nWX; n++) {
         weather_t *x = WX[n];
         lv_label_set_text(x->city, vstr(values, x->prefix, "city", ""));
@@ -624,6 +637,155 @@ static void mirror_tick(void) {}
 static void mirror_reset(void) {}
 #endif
 
+/* ------------------------------------------------------- world map + planes */
+
+typedef struct {
+    lv_obj_t *card, *info;
+    char prefix[40];
+    lv_image_dsc_t dsc;
+    uint16_t *land, *view;
+    int w, h, have;
+    double lat0, lon0, rad;
+    char planes_sig[32];
+    int nplanes;
+} map_t;
+static map_t *MP[2];
+static int nMP;
+
+#define C565(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
+
+static void mp_ring(map_t *m, int n, const int16_t *pts, double k, double cx, uint16_t col) {
+    double lat0 = m->lat0, lon0 = m->lon0, c = cos(lat0 * M_PI / 180.0);
+    double *px = malloc(sizeof(double) * 2 * n), *xs = malloc(sizeof(double) * (n + 1));
+    if (!px || !xs) { free(px); free(xs); return; }
+    double ymin = 1e9, ymax = -1e9;
+    for (int i = 0; i < n; i++) {
+        px[2 * i] = cx + (pts[2 * i] / 100.0 - lon0) * c * k;
+        px[2 * i + 1] = m->h / 2.0 - (pts[2 * i + 1] / 100.0 - lat0) * k;
+        if (px[2 * i + 1] < ymin) ymin = px[2 * i + 1];
+        if (px[2 * i + 1] > ymax) ymax = px[2 * i + 1];
+    }
+    int y0 = ymin < 0 ? 0 : (int)ymin, y1 = ymax >= m->h ? m->h - 1 : (int)ymax;
+    for (int y = y0; y <= y1; y++) {
+        double yc = y + 0.5; int cnt = 0;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double ya = px[2 * j + 1], yb = px[2 * i + 1];
+            if ((ya <= yc && yb > yc) || (yb <= yc && ya > yc)) {
+                double x = px[2 * j] + (yc - ya) / (yb - ya) * (px[2 * i] - px[2 * j]);
+                int p = cnt++;
+                while (p > 0 && xs[p - 1] > x) { xs[p] = xs[p - 1]; p--; }
+                xs[p] = x;
+            }
+        }
+        for (int i = 0; i + 1 < cnt; i += 2) {
+            int a = (int)(xs[i] + 0.5), b = (int)(xs[i + 1] + 0.5);
+            if (a < 0) a = 0;
+            if (b > m->w) b = m->w;
+            for (int x = a; x < b; x++) m->land[y * m->w + x] = col;
+        }
+    }
+    free(px); free(xs);
+}
+
+static void mp_dot(map_t *m, int x, int y, int r, uint16_t col) {
+    for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++) {
+        int xx = x + dx, yy = y + dy;
+        if (dx * dx + dy * dy <= r * r + 1 && xx >= 0 && yy >= 0 && xx < m->w && yy < m->h) m->view[yy * m->w + xx] = col;
+    }
+}
+
+static void mp_base(map_t *m) {
+    double rdeg = m->rad / 60.0;
+    double k = (m->w < m->h ? m->w : m->h) / (2.0 * rdeg * 1.12);
+    for (int i = 0; i < m->w * m->h; i++) m->land[i] = C565(14, 30, 52);
+    const int16_t *p = LAND;
+    for (int r = 0; r < LAND_RINGS; r++) {
+        int hole = p[0], n = p[1];
+        mp_ring(m, n, p + 2, k, m->w / 2.0, hole ? C565(14, 30, 52) : C565(44, 66, 54));
+        p += 2 + 2 * n;
+    }
+    /* range ring: this is how far the data reaches */
+    double c = cos(m->lat0 * M_PI / 180.0); (void)c;
+    int R = (int)(rdeg * k);
+    for (int a = 0; a < 720; a++) {
+        double t = a * M_PI / 360.0;
+        int x = m->w / 2 + (int)(R * cos(t)), y = m->h / 2 + (int)(R * sin(t));
+        if (x >= 0 && y >= 0 && x < m->w && y < m->h) m->land[y * m->w + x] = C565(90, 120, 160);
+    }
+    m->have = 1;
+}
+
+static void mp_planes(map_t *m, const char *s) {
+    memcpy(m->view, m->land, (size_t)m->w * m->h * 2);
+    double rdeg = m->rad / 60.0, k = (m->w < m->h ? m->w : m->h) / (2.0 * rdeg * 1.12), c = cos(m->lat0 * M_PI / 180.0);
+    int n = 0;
+    while (*s) {
+        double lat, lon; int trk;
+        if (sscanf(s, "%lf,%lf,%d", &lat, &lon, &trk) != 3) break;
+        int x = (int)(m->w / 2.0 + (lon - m->lon0) * c * k), y = (int)(m->h / 2.0 - (lat - m->lat0) * k);
+        mp_dot(m, x, y, 3, C565(255, 204, 0));
+        if (trk >= 0) {                                 /* short tail pointing the way it flies */
+            double t = trk * M_PI / 180.0;
+            for (int i = 4; i < 13; i++) mp_dot(m, x + (int)(sin(t) * i), y - (int)(cos(t) * i), 1, C565(255, 204, 0));
+        }
+        n++;
+        const char *nx = strchr(s, ';');
+        if (!nx) break;
+        s = nx + 1;
+    }
+    m->nplanes = n;
+    lv_image_cache_drop(&m->dsc);
+    lv_obj_invalidate(m->card);
+}
+
+void extras_worldmap(lv_obj_t *card, int w, int h, const char *prefix) {
+    if (nMP >= 2 || w < 100 || h < 100) return;
+    map_t *m = calloc(1, sizeof *m);
+    MP[nMP++] = m;
+    m->card = card; m->w = w; m->h = h;
+    snprintf(m->prefix, sizeof m->prefix, "%s", prefix);
+    m->land = calloc((size_t)w * h, 2); m->view = calloc((size_t)w * h, 2);
+    if (!m->land || !m->view) return;
+    m->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    m->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    m->dsc.header.w = w; m->dsc.header.h = h; m->dsc.header.stride = w * 2;
+    m->dsc.data_size = (uint32_t)w * h * 2;
+    m->dsc.data = (const uint8_t *)m->view;
+    for (int i = 0; i < w * h; i++) m->view[i] = C565(14, 30, 52);
+    lv_obj_set_style_pad_all(card, 0, 0);
+    lv_obj_set_style_clip_corner(card, true, 0);
+    lv_obj_t *img = lv_image_create(card);
+    lv_image_set_src(img, &m->dsc);
+    lv_obj_set_pos(img, 0, 0);
+    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    m->info = label(card, "kaart wordt geladen...", &lv_font_montserrat_16, 0xffffff);
+    lv_obj_set_style_bg_color(m->info, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(m->info, 130, 0);
+    lv_obj_set_style_pad_all(m->info, 6, 0);
+    lv_obj_align(m->info, LV_ALIGN_TOP_LEFT, 8, 8);
+}
+
+static void map_values(cJSON *values) {
+    for (int i = 0; i < nMP; i++) {
+        map_t *m = MP[i];
+        if (!m->land) continue;
+        double lat = vdbl(values, m->prefix, "lat", 1000), lon = vdbl(values, m->prefix, "lon", 0), r = vdbl(values, m->prefix, "r", 150);
+        if (lat > 900) continue;                         /* no data yet */
+        if (!m->have || lat != m->lat0 || lon != m->lon0 || r != m->rad) {
+            m->lat0 = lat; m->lon0 = lon; m->rad = r < 10 ? 10 : r;
+            mp_base(m); m->planes_sig[0] = 0;
+        }
+        const char *pl = vstr(values, m->prefix, "planes", "");
+        char sig[32]; snprintf(sig, sizeof sig, "%zu:%u", strlen(pl), (unsigned)(strlen(pl) > 8 ? (unsigned char)pl[strlen(pl) / 2] * 977u + (unsigned char)pl[strlen(pl) - 3] : 0));
+        if (strcmp(sig, m->planes_sig)) { snprintf(m->planes_sig, sizeof m->planes_sig, "%s", sig); mp_planes(m, pl); }
+        lv_label_set_text_fmt(m->info, "%d vliegtuigen  %s", m->nplanes, vstr(values, m->prefix, "status", ""));
+    }
+}
+static void map_reset(void) {
+    for (int i = 0; i < nMP; i++) { free(MP[i]->land); free(MP[i]->view); free(MP[i]); MP[i] = NULL; }
+    nMP = 0;
+}
+
 /* ------------------------------------------------ music with cover art */
 
 typedef struct {
@@ -1055,6 +1217,7 @@ void extras_reset(void) {
     mirror_reset();
     draw_reset();
     music_reset();
+    map_reset();
 }
 
 void extras_tick(void) {

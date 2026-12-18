@@ -124,6 +124,7 @@ static void show_page(int p) {
     page = p;
     lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(page_bg[p]), 0);
     extras_page(p);
+    if (ws_connected()) { char vm[48]; snprintf(vm, sizeof vm, "{\"type\":\"view\",\"page\":%d}", p); ws_send(vm); }
     for (int i = 0; i < nP; i++) {
         if (i == p) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
@@ -271,6 +272,13 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
         w->obj = card;
         extras_weather(card, iw, ih, w->state);
+        return;
+    }
+    if (!strcmp(w->type, "worldmap")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_worldmap(card, iw, ih, w->state);
         return;
     }
     if (!strcmp(w->type, "music")) {
@@ -614,7 +622,7 @@ static void pump(int ms) {
         }
         if (status && shown != ws_connected()) {
             shown = ws_connected();
-            if (shown) send_hello();
+            if (shown) { send_hello(); show_page(page); }
             lv_label_set_text(status, shown ? "verbonden" : "geen verbinding");
         }
 #ifdef __linux__

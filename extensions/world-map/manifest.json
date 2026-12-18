@@ -1,0 +1,15 @@
+{
+  "id": "world-map", "name": "Wereldkaart", "version": "1.0.0", "author": "HakimOS",
+  "description": "Kaart met live vliegtuigen rond een plek naar keuze (gegevens van adsb.fi, geen account nodig). Haalt alleen gegevens op terwijl het tabblad met de kaart open staat. Scheepsverkeer en camera's zitten er niet in: die bronnen vragen een eigen sleutel.",
+  "compat": ">=0.3",
+  "lazy": true,
+  "settings": [
+    { "key": "lat", "label": "Breedtegraad midden", "default": 52.3 },
+    { "key": "lon", "label": "Lengtegraad midden", "default": 4.8 },
+    { "key": "radius", "label": "Straal in zeemijlen (10-250)", "default": 150 }
+  ],
+  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "map.ps1"] },
+  "widgets": [
+    { "id": "map", "name": "Kaart met vliegtuigen", "type": "worldmap", "state": "world-map", "label": "Wereldkaart", "w": 8, "h": 6 }
+  ]
+}

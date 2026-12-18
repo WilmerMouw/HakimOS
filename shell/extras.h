@@ -9,6 +9,7 @@ void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps);   /* PC 
 void extras_draw(lv_obj_t *card, int w, int h);                             /* finger drawing on the PC */
 void extras_music(lv_obj_t *card, int w, int h, const char *state_prefix);
 void extras_cover(const char *b64);                        /* 128x128 RGB565 from the PC, empty = none */
+void extras_worldmap(lv_obj_t *card, int w, int h, const char *state_prefix);
 void extras_values(cJSON *values);                         /* new data from the PC */
 void extras_game(lv_obj_t *card, const char *game, int w, int h, uint32_t accent, uint32_t text);
 void extras_profile(cJSON *profile, int sw, int sh);       /* hakim + intro settings */

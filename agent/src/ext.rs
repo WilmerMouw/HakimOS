@@ -6,8 +6,15 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+
+/// Page currently shown on the tablet (-1 = none). Extensions marked "lazy" only run while one of their widgets is visible.
+static VIEW: AtomicI64 = AtomicI64::new(-1);
+pub fn set_view(page: i64) {
+    VIEW.store(page, Ordering::Relaxed);
+}
 
 static VALUES: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
 
@@ -242,7 +249,20 @@ pub fn manager() {
     let mut running: HashMap<String, Child> = HashMap::new();
     loop {
         let needed: BTreeSet<String> = match crate::load_profile() {
-            Ok(p) => crate::widgets(&p).filter_map(|w| w["ext"].as_str().map(String::from)).collect(),
+            Ok(p) => {
+                let view = VIEW.load(Ordering::Relaxed);
+                let mut set: BTreeSet<String> = BTreeSet::new();
+                for (i, page) in p["pages"].as_array().into_iter().flatten().enumerate() {
+                    for w in page["widgets"].as_array().into_iter().flatten() {
+                        let Some(id) = w["ext"].as_str() else { continue };
+                        let lazy = manifest(id).is_some_and(|m| m["lazy"].as_bool() == Some(true));
+                        if !lazy || view == i as i64 {
+                            set.insert(id.to_string());
+                        }
+                    }
+                }
+                set
+            }
             Err(_) => BTreeSet::new(),
         };
         running.retain(|id, child| {
