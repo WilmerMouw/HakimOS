@@ -19,7 +19,7 @@
 #endif
 
 #define MAX_W 128
-#define MAX_P 8
+#define MAX_P 16
 typedef struct {
     lv_obj_t *obj, *card, *value, *label, *meter;
     uint32_t bg;
@@ -29,7 +29,7 @@ typedef struct {
     int step;
 } widget_t;
 static widget_t W[MAX_W]; static int nW;
-static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status;
+static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status, *tabstrip;
 static int nP, page, SW = 1280, SH = 800;
 static uint32_t page_bg[MAX_P];
 static cJSON *values;
@@ -130,6 +130,7 @@ static void show_page(int p) {
         else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_bg_color(tabs[i], lv_color_hex(i == p ? COL_ACCENT : COL_CARD), 0);
     }
+    if (tabs[p]) lv_obj_scroll_to_view(tabs[p], LV_ANIM_ON);
 }
 static void on_tab(lv_event_t *e) { sound_play(SOUND_TAB); show_page((int)(intptr_t)lv_event_get_user_data(e)); }
 
@@ -456,11 +457,20 @@ static void build_ui(cJSON *profile) {
     cJSON *list = cJSON_GetObjectItem(profile, "pages"), *p;
     int count = cJSON_GetArraySize(list);
     if (count > MAX_P) count = MAX_P;
-    int tw = count ? (SW - status_w - gap) / count : 0;
+    int avail = SW - status_w - gap, tw = count ? avail / count : 0;
+    if (tw < 130) tw = 130;                              /* many tabs: the bar scrolls sideways */
+    tabstrip = lv_obj_create(scr);
+    plain(tabstrip, 0);
+    lv_obj_set_style_bg_opa(tabstrip, LV_OPA_TRANSP, 0);
+    lv_obj_set_pos(tabstrip, 0, 0);
+    lv_obj_set_size(tabstrip, avail + gap, bar);
+    lv_obj_add_flag(tabstrip, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(tabstrip, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(tabstrip, LV_SCROLLBAR_MODE_OFF);
     cJSON_ArrayForEach(p, list) {
         if (nP == MAX_P) break;
         int i = nP++;
-        tabs[i] = lv_button_create(scr);
+        tabs[i] = lv_button_create(tabstrip);
         plain(tabs[i], RADIUS < 26 ? RADIUS : 26);
         lv_obj_set_pos(tabs[i], gap + i * tw, gap);
         lv_obj_set_size(tabs[i], tw - gap, bar - gap);

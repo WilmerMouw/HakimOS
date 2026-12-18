@@ -34,8 +34,8 @@ pub fn open() {
 
 fn validate(p: &Value) -> Result<(), String> {
     let pages = p["pages"].as_array().ok_or("pages ontbreekt")?;
-    if pages.is_empty() || pages.len() > 8 {
-        return Err("1 tot 8 tabbladen".into());
+    if pages.is_empty() || pages.len() > 16 {
+        return Err("1 tot 16 tabbladen".into());
     }
     let mut n = 0;
     for page in pages {

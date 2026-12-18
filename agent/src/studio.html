@@ -39,53 +39,71 @@
   .themes { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .themes button { font-size:12px; text-align:center; }
   .w img { object-fit:contain; pointer-events:none; }
+  body { grid-template-columns:330px 1fr 330px; }
+  aside { gap:10px; padding:14px; }
+  details.sec { border:1px solid var(--line); border-radius:12px; background:#101013; flex:none; }
+  details.sec > summary { cursor:pointer; padding:10px 14px; font-weight:600; list-style:none; display:flex; justify-content:space-between; align-items:center; user-select:none; }
+  details.sec > summary::-webkit-details-marker { display:none; }
+  details.sec > summary::after { content:"▾"; color:var(--dim); }
+  details.sec[open] > summary::after { content:"▴"; }
+  details.sec[open] > summary { border-bottom:1px solid var(--line); }
+  details.sec > summary:hover { color:var(--accent); }
+  .sec-body { padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+  details.sec details.sec { background:#17171b; } details.sec details.sec > .sec-body { padding:10px; }
+  #head { display:flex; gap:14px; align-items:baseline; width:min(100%,1080px); }
+  #head b { font-size:18px; letter-spacing:.01em; }
+  #pages { display:flex !important; flex-direction:column; gap:6px; }
   .w .meter { position:absolute; border-radius:5px; background:linear-gradient(to top,#22c55e 62%,#22c55e2e 62%); }
 </style>
 
 <aside id="left">
-  <h2>Tabbladen</h2>
-  <div id="pages" style="display:contents"></div>
-  <button id="addPage">+ Nieuw tabblad</button>
-  <h2>Dit tabblad</h2>
-  <label>Naam<input id="pageTitle"></label>
-  <label>Kolommen<input id="cols" type="number" min="1" max="24"></label>
-  <label>Rijen<input id="rows" type="number" min="1" max="16"></label>
-  <label>Open automatisch bij programma<input id="pageApp" placeholder="bijvoorbeeld code.exe"></label>
-  <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
-  <div class="row"><button id="pageExport">Exporteren</button><button id="pageImport">Importeren</button></div>
-  <input id="pageImportFile" type="file" accept=".json" style="display:none">
-  <button id="delPage" class="danger">Tabblad verwijderen</button>
-  <h2>Gekoppelde tablets</h2>
-  <div id="devList"></div>
-  <h2>Extensies</h2>
-  <div id="extList"></div>
-  <input id="extFile" type="file" accept=".zip">
-  <div class="hint">Een extensie is een zipbestand. Hij draait programma's op je pc, dus installeer alleen van iemand die je vertrouwt.</div>
-  <h2>Hakim</h2>
-  <div id="hakimBox"></div>
-  <h2>Thema</h2>
-  <div class="themes" id="themes"></div>
-  <div id="themeFields" style="display:contents"></div>
-  <h2>Geluid bij aanraken</h2>
-  <button id="soundOn"></button>
-  <label>Volume<input id="soundVol" type="range" min="5" max="100" step="5"></label>
+  <details class="sec" data-k="tabs" open><summary>Tabbladen</summary><div class="sec-body">
+    <div id="pages"></div>
+    <button id="addPage">+ Nieuw tabblad</button>
+  </div></details>
+  <details class="sec" data-k="thistab" open><summary>Dit tabblad</summary><div class="sec-body">
+    <label>Naam<input id="pageTitle"></label>
+    <div class="row"><label>Kolommen<input id="cols" type="number" min="1" max="24"></label><label>Rijen<input id="rows" type="number" min="1" max="16"></label></div>
+    <label>Open automatisch bij programma<input id="pageApp" placeholder="bijvoorbeeld code.exe"></label>
+    <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
+    <div class="row"><button id="pageExport">Exporteren</button><button id="pageImport">Importeren</button></div>
+    <input id="pageImportFile" type="file" accept=".json" style="display:none">
+    <button id="delPage" class="danger">Tabblad verwijderen</button>
+  </div></details>
+  <details class="sec" data-k="theme"><summary>Thema en kleuren</summary><div class="sec-body">
+    <div class="themes" id="themes"></div>
+    <div id="themeFields" style="display:contents"></div>
+  </div></details>
+  <details class="sec" data-k="hakim"><summary>Hakim</summary><div class="sec-body"><div id="hakimBox" style="display:contents"></div></div></details>
+  <details class="sec" data-k="sound"><summary>Geluid bij aanraken</summary><div class="sec-body">
+    <button id="soundOn"></button>
+    <label>Volume<input id="soundVol" type="range" min="5" max="100" step="5"></label>
+  </div></details>
+  <details class="sec" data-k="ext"><summary>Extensies</summary><div class="sec-body">
+    <div id="extList" style="display:contents"></div>
+    <label>Extensie installeren (zipbestand)<input id="extFile" type="file" accept=".zip"></label>
+    <div class="hint">Een extensie draait programma's op je pc, dus installeer alleen van iemand die je vertrouwt.</div>
+  </div></details>
+  <details class="sec" data-k="devs"><summary>Gekoppelde tablets</summary><div class="sec-body"><div id="devList"></div></div></details>
 </aside>
 
 <main>
+  <div id="head"><b>HakimOS Studio</b></div>
   <div id="tablet"><div id="screen"></div></div>
   <div id="status">laden...</div>
 </main>
 
 <aside id="right">
-  <h2>Toevoegen</h2>
-  <div class="row"><button data-add="button">Knop</button><button data-add="slider">Slider</button><button data-add="knob">Draaiknop</button></div>
-  <h2>Spelletjes</h2>
-  <div class="row"><button data-game="dice">Dobbelsteen</button><button data-game="coin">Munt</button></div>
-  <div class="row"><button data-game="reaction">Reactie</button><button data-game="tictactoe">Boter-kaas-eieren</button></div>
-  <div class="row"><button data-game="memory">Memory</button></div>
-  <div id="extAdd" style="display:contents"></div>
   <div id="inspector" style="display:contents"></div>
-  <h2>&nbsp;</h2>
+  <details class="sec" data-k="add" open><summary>Toevoegen</summary><div class="sec-body">
+    <div class="row"><button data-add="button">Knop</button><button data-add="slider">Slider</button><button data-add="knob">Draaiknop</button></div>
+  </div></details>
+  <details class="sec" data-k="games"><summary>Spelletjes</summary><div class="sec-body">
+    <div class="row"><button data-game="dice">Dobbelsteen</button><button data-game="coin">Munt</button></div>
+    <div class="row"><button data-game="reaction">Reactie</button><button data-game="tictactoe">Boter-kaas-eieren</button></div>
+    <div class="row"><button data-game="memory">Memory</button></div>
+  </div></details>
+  <div id="extAdd" style="display:contents"></div>
   <button id="undo">Ongedaan maken (Ctrl+Z)</button>
 </aside>
 
@@ -220,7 +238,9 @@ async function loadExt() {
       if (!confirm(`“${m.name}” verwijderen? Widgets ervan op je tabbladen blijven staan maar werken niet meer.`)) return;
       await api("/api/ext/" + m.id, { method:"DELETE" }); loadExt();
     };
-    const box = el("div", { className:"hint" }, el("b", { textContent:m.name + " " + m.version }), el("br"), m.description || "", el("br"));
+    const det = el("details", { className:"sec" }, el("summary", { textContent:m.name + " " + m.version }));
+    const box = el("div", { className:"sec-body" }, el("div", { className:"hint", textContent:m.description || "" }));
+    det.append(box);
     if ((m.settings || []).length) {
       api(`/api/ext/${m.id}/settings`).then(r => r.json()).then(cur => {
         for (const s of m.settings) {
@@ -246,13 +266,15 @@ async function loadExt() {
       box.append(field("Bestanden toevoegen (" + folder + ")", f));
     }
     box.append(x);
-    return box;
+    return det;
   }));
-  $("#extAdd").replaceChildren(...EXT.flatMap(m => (m.widgets || []).map(d => {
-    const b = el("button", { textContent:m.name + ": " + d.name });
-    b.onclick = () => addExt(m, d);
-    return b;
-  })));
+  const add = $("#extAdd");
+  add.replaceChildren(el("h2", { textContent:"Widgets van extensies" }), ...EXT.filter(m => (m.widgets || []).length).map(m => {
+    const body = el("div", { className:"sec-body" }), det = el("details", { className:"sec" }, el("summary", { textContent:m.name }), body);
+    for (const d of m.widgets) { const b = el("button", { textContent:d.name }); b.onclick = () => addExt(m, d); body.append(b); }
+    return det;
+  }));
+  fold(add);
 }
 async function addExpanded(m, d) {
   const r = await api(`/api/ext/${m.id}/list/${d.expand.dir}`);
@@ -316,7 +338,7 @@ async function importTab(file) {
   try {
     const d = JSON.parse(await file.text());
     if (d.hakimos !== 1 || !d.tab || !Array.isArray(d.tab.widgets)) throw new Error("dit is geen HakimOS-tabblad");
-    if (profile.pages.length >= 8) throw new Error("maximaal 8 tabbladen");
+    if (profile.pages.length >= 16) throw new Error("maximaal 16 tabbladen");
     for (const b64 of Object.values(d.images || {})) {
       const bin = atob(b64), u = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
@@ -476,7 +498,21 @@ function setAction(w, action) {
   else if (action === "mic.mute_toggle") w.state = "mic_muted";
   else delete w.state;
 }
-function renderInspector() {
+function fold(box, closed = []) {
+  const kids = [...box.childNodes]; box.replaceChildren();
+  let body = null;
+  for (const k of kids) {
+    if (k.tagName === "H2") {
+      const key = "fold:" + k.textContent, saved = localStorage.getItem(key);
+      const d = el("details", { className:"sec" }, el("summary", { textContent:k.textContent }));
+      d.open = saved === null ? !closed.includes(k.textContent) : saved === "1";
+      d.ontoggle = () => localStorage.setItem(key, d.open ? "1" : "0");
+      body = el("div", { className:"sec-body" }); d.append(body); box.append(d);
+    } else (body || box).append(k);
+  }
+}
+function renderInspector() { renderInspector0(); fold($("#inspector"), ["Pictogram", "Uiterlijk", "Geluidsniveau"]); }
+function renderInspector0() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
   if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
@@ -541,6 +577,10 @@ function renderInspector() {
 }
 
 function sounds() { return { enabled:true, volume:50, ...profile.sounds }; }
+document.querySelectorAll("details.sec[data-k]").forEach(d => {
+  const v = localStorage.getItem("fold:" + d.dataset.k); if (v !== null) d.open = v === "1";
+  d.ontoggle = () => localStorage.setItem("fold:" + d.dataset.k, d.open ? "1" : "0");
+});
 function render() {
   renderTheme(); renderHakim();
   const snd = sounds();
@@ -565,7 +605,7 @@ document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undo(); }
 });
 $("#addPage").onclick = () => {
-  if (profile.pages.length >= 8) return status("Maximaal 8 tabbladen.", true);
+  if (profile.pages.length >= 16) return status("Maximaal 16 tabbladen.", true);
   edit(() => { profile.pages.push({ title:"Nieuw", grid:{ cols:4, rows:3 }, widgets:[] }); page = profile.pages.length - 1; sel = null; });
 };
 $("#delPage").onclick = () => {

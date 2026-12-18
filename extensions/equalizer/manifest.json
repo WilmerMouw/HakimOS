@@ -1,0 +1,180 @@
+{
+  "id": "equalizer",
+  "name": "Equalizer",
+  "version": "1.0.0",
+  "author": "HakimOS",
+  "description": "Equalizer-knoppen voor je hele pc-geluid (Windows heeft zelf geen equalizer en kan er ook niet per programma een instellen). Werkt via het gratis Equalizer APO: installeer dat eenmalig (knop 'Installeren'), kies in de Configurator je uitvoerapparaat, en daarna wisselen de knoppen de preset.",
+  "compat": ">=0.3",
+  "commands": [
+    {
+      "id": "flat",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "flat"
+        ]
+      }
+    },
+    {
+      "id": "bass",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "bass"
+        ]
+      }
+    },
+    {
+      "id": "treble",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "treble"
+        ]
+      }
+    },
+    {
+      "id": "vocal",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "vocal"
+        ]
+      }
+    },
+    {
+      "id": "gaming",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "gaming"
+        ]
+      }
+    },
+    {
+      "id": "night",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "night"
+        ]
+      }
+    },
+    {
+      "id": "install",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "eq.ps1",
+          "install"
+        ]
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "flat",
+      "name": "EQ: Vlak (uit)",
+      "type": "button",
+      "action": "ext:equalizer:flat",
+      "label": "Vlak (uit)",
+      "icon": "stop",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "bass",
+      "name": "EQ: Bass",
+      "type": "button",
+      "action": "ext:equalizer:bass",
+      "label": "Bass",
+      "icon": "volume",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "treble",
+      "name": "EQ: Hoog",
+      "type": "button",
+      "action": "ext:equalizer:treble",
+      "label": "Hoog",
+      "icon": "audio",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "vocal",
+      "name": "EQ: Stemmen",
+      "type": "button",
+      "action": "ext:equalizer:vocal",
+      "label": "Stemmen",
+      "icon": "audio",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "gaming",
+      "name": "EQ: Gaming",
+      "type": "button",
+      "action": "ext:equalizer:gaming",
+      "label": "Gaming",
+      "icon": "settings",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "night",
+      "name": "EQ: Nacht",
+      "type": "button",
+      "action": "ext:equalizer:night",
+      "label": "Nacht",
+      "icon": "mute",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "install",
+      "name": "EQ: Installeren (Equalizer APO)",
+      "type": "button",
+      "action": "ext:equalizer:install",
+      "label": "Installeren",
+      "icon": "save",
+      "w": 2,
+      "h": 2
+    }
+  ]
+}
