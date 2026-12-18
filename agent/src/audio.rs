@@ -9,7 +9,7 @@ mod imp {
     use super::App;
     use windows::core::{Interface, PWSTR};
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+    use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
     use windows::Win32::Media::Audio::*;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
     use windows::Win32::System::Threading::{
@@ -92,6 +92,57 @@ mod imp {
         }
         Ok(out)
     }
+    // A capture endpoint's meter freezes at its last value while nothing is recording.
+    fn mic_in_use() -> bool {
+        let Ok(d) = device(eCapture) else { return false };
+        unsafe {
+            let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { return false };
+            let Ok(list) = m.GetSessionEnumerator() else { return false };
+            (0..list.GetCount().unwrap_or(0))
+                .any(|i| list.GetSession(i).and_then(|c| c.GetState()).map(|x| x == AudioSessionStateActive).unwrap_or(false))
+        }
+    }
+
+    /// Peak meters for master, microphone and each program. Rebuild now and then:
+    /// devices and programs come and go.
+    pub struct Meters {
+        list: Vec<(String, IAudioMeterInformation)>,
+    }
+    impl Meters {
+        pub fn new() -> Meters {
+            let mut list = vec![];
+            unsafe {
+                for (key, flow) in [("volume", eRender), ("mic", eCapture)] {
+                    if flow == eCapture && !mic_in_use() {
+                        continue;
+                    }
+                    if let Ok(m) = device(flow).and_then(|d| d.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).map_err(s)) {
+                        list.push((key.to_string(), m));
+                    }
+                }
+            }
+            for (name, v) in sessions().unwrap_or_default() {
+                if let Ok(m) = v.cast::<IAudioMeterInformation>() {
+                    list.push((name, m));
+                }
+            }
+            Meters { list }
+        }
+        /// Loudest peak per key ("volume", "mic" or a program name), 0..100 on a dB scale.
+        pub fn read(&self) -> Vec<(String, u32)> {
+            let mut out: Vec<(String, u32)> = vec![];
+            for (key, m) in &self.list {
+                let peak = unsafe { m.GetPeakValue().unwrap_or(0.0) };
+                let level = if peak <= 0.004 { 0 } else { ((20.0 * peak.log10() + 48.0) / 48.0 * 100.0).clamp(0.0, 100.0).round() as u32 };
+                match out.iter_mut().find(|(k, _)| k == key) {
+                    Some(e) => e.1 = e.1.max(level),
+                    None => out.push((key.clone(), level)),
+                }
+            }
+            out
+        }
+    }
+
     pub fn set_app(name: &str, percent: u32) -> Result<(), String> {
         for (n, v) in sessions()? {
             if n == name {
@@ -130,6 +181,15 @@ mod imp {
     }
     pub fn apps() -> Result<Vec<App>, String> {
         Ok(vec![])
+    }
+    pub struct Meters;
+    impl Meters {
+        pub fn new() -> Meters {
+            Meters
+        }
+        pub fn read(&self) -> Vec<(String, u32)> {
+            vec![]
+        }
     }
     pub fn set_app(_: &str, _: u32) -> Result<(), String> {
         Err("per-app volume is not implemented on Linux yet".into())

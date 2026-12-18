@@ -20,7 +20,7 @@
   .mods { display:flex; gap:6px; } .mods button { flex:1; text-align:center; padding:7px 2px; }
   main { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; min-width:0; gap:12px; }
   #tablet { background:#000; border:14px solid #222; border-radius:26px; width:min(100%, 1080px); }
-  #screen { position:relative; width:100%; aspect-ratio:16/10; background:var(--bg); touch-action:none; user-select:none;
+  #screen { position:relative; width:100%; aspect-ratio:16/10; background-color:var(--t-bg,#0b0b0d); color:var(--t-text,#fafafa); touch-action:none; user-select:none;
             background-image:linear-gradient(to right,#ffffff0a 1px,transparent 1px),linear-gradient(to bottom,#ffffff0a 1px,transparent 1px); }
   .w { position:absolute; padding:3px; cursor:grab; }
   .w > div { height:100%; background:var(--card); border-radius:12px; border:2px solid transparent; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; overflow:hidden; text-align:center; }
@@ -32,6 +32,14 @@
   .w.sel .handle { display:block; }
   #status { color:var(--dim); min-height:18px; } #status.err { color:#f87171; }
   .hint { color:var(--dim); font-size:12px; line-height:1.45; }
+  input[type=color] { padding:3px; height:36px; cursor:pointer; }
+  input[type=range] { padding:6px 0; background:none; border:none; accent-color:var(--accent); }
+  .emoji { display:grid; grid-template-columns:repeat(8,1fr); gap:3px; }
+  .emoji button { padding:5px 0; text-align:center; font-size:17px; }
+  .themes { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .themes button { font-size:12px; text-align:center; }
+  .w img { object-fit:contain; pointer-events:none; }
+  .w .meter { position:absolute; border-radius:5px; background:linear-gradient(to top,#22c55e 62%,#22c55e2e 62%); }
 </style>
 
 <aside id="left">
@@ -44,6 +52,13 @@
   <label>Rijen<input id="rows" type="number" min="1" max="16"></label>
   <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
   <button id="delPage" class="danger">Tabblad verwijderen</button>
+  <h2>Extensies</h2>
+  <div id="extList"></div>
+  <input id="extFile" type="file" accept=".zip">
+  <div class="hint">Een extensie is een zipbestand. Hij draait programma's op je pc, dus installeer alleen van iemand die je vertrouwt.</div>
+  <h2>Thema</h2>
+  <div class="themes" id="themes"></div>
+  <div id="themeFields" style="display:contents"></div>
   <h2>Geluid bij aanraken</h2>
   <button id="soundOn"></button>
   <label>Volume<input id="soundVol" type="range" min="5" max="100" step="5"></label>
@@ -57,6 +72,7 @@
 <aside id="right">
   <h2>Toevoegen</h2>
   <div class="row"><button data-add="button">Knop</button><button data-add="slider">Slider</button><button data-add="knob">Draaiknop</button></div>
+  <div id="extAdd" style="display:contents"></div>
   <div id="inspector" style="display:contents"></div>
   <h2>&nbsp;</h2>
   <button id="undo">Ongedaan maken (Ctrl+Z)</button>
@@ -72,6 +88,46 @@ const SLIDES = [
 const KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789", ...Array.from({length:24}, (_, i) => "f" + (i + 1)), "tab", "enter", "esc", "space"];
 const MEDIA = [["media_play","Play / pauze"],["media_prev","Vorige"],["media_next","Volgende"],["media_stop","Stop"]];
 
+const EMOJI = [..."🎮🎧🎵🎶🔊🔇🎤📢💬📞🎥📷🖥💻⌨🖱🌐🔍📁📝📋💾🗑🔒⚡🔥⭐❤👍👀🚀🎯🎨🛒💰📈📅⏰☀🌙🏠⚙🔧🧠🤖👾🎲🏆"];
+const THEMES = {
+  "Donker":   { bg:"#0b0b0d", card:"#18181b", accent:"#3b82f6", text:"#fafafa" },
+  "Zwart":    { bg:"#000000", card:"#0f0f0f", accent:"#e5e5e5", text:"#ffffff" },
+  "Paars":    { bg:"#0f0a1a", card:"#1e1533", accent:"#a855f7", text:"#f5f3ff" },
+  "Groen":    { bg:"#06110b", card:"#0f2218", accent:"#22c55e", text:"#f0fdf4" },
+  "Rood":     { bg:"#120808", card:"#241011", accent:"#ef4444", text:"#fef2f2" },
+  "Licht":    { bg:"#e4e4e7", card:"#ffffff", accent:"#2563eb", text:"#18181b" },
+};
+const theme = () => ({ ...THEMES.Donker, radius:18, gap:12, ...profile.theme });
+const pics = {};
+function picture(id, img) {
+  pics[id] ??= fetch("/api/icon/" + id, { headers:{ "X-Token":token } }).then(r => r.ok ? r.blob() : Promise.reject()).then(b => URL.createObjectURL(b));
+  pics[id].then(u => img.src = u, () => {});
+  return img;
+}
+// Emoji and uploaded files both become a small square PNG that the tablet can show.
+async function storePicture(draw) {
+  for (const size of [128, 96, 64]) {
+    const c = Object.assign(document.createElement("canvas"), { width:size, height:size });
+    draw(c.getContext("2d"), size);
+    const blob = await new Promise(r => c.toBlob(r, "image/png"));
+    if (blob.size > 45000) continue;
+    const r = await fetch("/api/icon", { method:"POST", headers:{ "X-Token":token }, body:blob });
+    if (!r.ok) throw new Error(await r.text());
+    return r.text();
+  }
+  throw new Error("dit plaatje is te gedetailleerd");
+}
+function emojiPicture(w, ch) {
+  storePicture((g, n) => { g.font = `${n * .82}px "Segoe UI Emoji"`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(ch, n / 2, n * .54); })
+    .then(id => edit(() => { w.image = id; delete w.icon; }), e => status("Lukt niet: " + e.message, true));
+}
+async function filePicture(w, file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const id = await storePicture((g, n) => { const k = n / Math.max(bmp.width, bmp.height); g.imageSmoothingQuality = "high"; g.drawImage(bmp, (n - bmp.width * k) / 2, (n - bmp.height * k) / 2, bmp.width * k, bmp.height * k); });
+    edit(() => { w.image = id; delete w.icon; });
+  } catch (e) { status("Lukt niet met dit bestand: " + (e.message || e), true); }
+}
 let profile, page = 0, sel = null, history = [], saved = "", timer;
 const $ = s => document.querySelector(s);
 const cur = () => profile.pages[page];
@@ -117,14 +173,65 @@ function add(type) {
   status("Geen plek meer. Maak iets kleiner of geef dit tabblad meer kolommen of rijen.", true);
 }
 
+let EXT = [];
+const api = (path, opts = {}) => fetch(path, { ...opts, headers:{ "X-Token":token } });
+async function loadExt() {
+  const r = await api("/api/ext");
+  EXT = r.ok ? await r.json() : [];
+  $("#extList").replaceChildren(...EXT.map(m => {
+    const x = el("button", { textContent:"Verwijderen" });
+    x.onclick = async () => {
+      if (!confirm(`“${m.name}” verwijderen? Widgets ervan op je tabbladen blijven staan maar werken niet meer.`)) return;
+      await api("/api/ext/" + m.id, { method:"DELETE" }); loadExt();
+    };
+    return el("div", { className:"hint" }, el("b", { textContent:m.name + " " + m.version }), el("br"), m.description || "", el("br"), x);
+  }));
+  $("#extAdd").replaceChildren(...EXT.flatMap(m => (m.widgets || []).map(d => {
+    const b = el("button", { textContent:m.name + ": " + d.name });
+    b.onclick = () => addExt(m, d);
+    return b;
+  })));
+}
+function addExt(m, d) {
+  const g = cur().grid;
+  for (const [ww, hh] of [[d.w || 2, d.h || 2], [1, 1]])
+    for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+      if (free(null, x, y, ww, hh)) {
+        const w = { type:d.type, ext:m.id, label:d.label || d.name, state:d.state, unit:d.unit, max:d.max, action:d.action, icon:d.icon, x, y, w:ww, h:hh };
+        edit(() => { cur().widgets.push(JSON.parse(JSON.stringify(w))); sel = cur().widgets.at(-1); });
+        return;
+      }
+  status("Geen plek meer op dit tabblad.", true);
+}
+$("#extFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !confirm(`“${f.name}” installeren? Het draait programma's op je pc.`)) return;
+  const r = await api("/api/ext", { method:"POST", body:f });
+  status(r.ok ? "Extensie geïnstalleerd." : "Lukt niet: " + await r.text(), !r.ok);
+  loadExt();
+};
 function renderScreen() {
-  const s = $("#screen"), g = cur().grid;
+  const s = $("#screen"), g = cur().grid, t = theme(), k = s.clientWidth / 1280;
+  s.style.setProperty("--t-bg", t.bg); s.style.setProperty("--t-text", t.text);
   s.style.backgroundSize = `${100 / g.cols}% ${100 / g.rows}%`;
   s.replaceChildren(...cur().widgets.map(w => {
-    const inner = el("div");
+    const inner = el("div"), btn = w.type === "button";
+    Object.assign(inner.style, { background: (btn ? w.color : w.bg) || t.card, borderRadius: t.radius * k + "px" });
     const name = w.label_state ? "naam van programma " + (+w.label_state[3] + 1) : w.label;
-    if (w.type === "button") inner.append(el("i", { textContent: ICONS[w.icon] || "" }), el("b", { textContent: name }));
-    else inner.append(el("b", { textContent: name }), el("span", { className: w.type === "knob" ? "ring" : "bar" }));
+    const size = (w.iconSize || (btn ? 48 : 36)) * k;
+    let icon = null;
+    if (w.image) { icon = picture(w.image, el("img")); icon.style.width = icon.style.height = size + "px"; }
+    else if (w.icon) { icon = el("i", { textContent: ICONS[w.icon] || "" }); icon.style.fontSize = size * .8 + "px"; }
+    if (icon) inner.append(icon);
+    if (!w.hideLabel) { const b = el("b", { textContent: name || "" }); b.style.fontSize = ({ s:16, l:28 }[w.textSize] || 20) * k + "px"; inner.append(b); }
+    if (!btn) {
+      const accent = w.color || t.accent, shape = el("span", { className: w.type === "knob" ? "ring" : "bar" });
+      if (w.type === "knob") { shape.style.borderColor = accent; shape.style.borderBottomColor = accent + "30"; }
+      else shape.style.background = `linear-gradient(${accent}40 30%, ${accent} 30%)`;
+      if (w.type !== "text") inner.append(shape);
+      if (!w.hideValue) inner.append(el("b", { textContent: w.type === "text" ? "tekst" : "70" + (w.unit ?? "%") }));
+      if (w.meter) { const m = el("span", { className:"meter" }); Object.assign(m.style, { right:"9%", top:"28%", height:"48%", width:Math.max(5, 14 * k) + "px" }); inner.append(m); }
+    }
     const box = el("div", { className: "w" + (w === sel ? " sel" : "") }, inner, el("span", { className:"handle" }));
     const place = () => Object.assign(box.style, { left:100*w.x/g.cols+"%", top:100*w.y/g.rows+"%", width:100*w.w/g.cols+"%", height:100*w.h/g.rows+"%" });
     place();
@@ -163,6 +270,78 @@ function kindOf(a) {
   if (a.startsWith("keys:media_")) return "media";
   return "keys";
 }
+function checkbox(text, on, onchange) {
+  const b = el("button", { textContent: (on ? "☑  " : "☐  ") + text });
+  b.onclick = () => edit(() => onchange(!on));
+  return b;
+}
+function colorField(text, key, obj, fallback) {
+  const i = el("input", { type:"color", value: obj[key] || fallback });
+  i.onchange = () => edit(() => obj[key] = i.value);
+  const row = el("div", { className:"row" }, i);
+  if (obj[key]) { const x = el("button", { textContent:"Standaard" }); x.onclick = () => edit(() => delete obj[key]); row.append(x); }
+  return el("label", {}, text, row);
+}
+function range(text, value, min, max, step, onchange) {
+  const i = el("input", { type:"range", min, max, step, value });
+  i.onchange = () => edit(() => onchange(+i.value));
+  return field(text, i);
+}
+function appearance(box, w) {
+  const btn = w.type === "button", t = theme();
+  if (!btn && SLIDES.some(s => s[1] === w.action)) {
+    box.append(el("h2", { textContent:"Geluidsniveau" }));
+    box.append(checkbox("Balkje met hoe hard het geluid is", w.meter, v => w.meter = v));
+    if (w.action === "mic.set") box.append(el("div", { className:"hint", textContent:"Het mic-balkje beweegt alleen als een programma je microfoon gebruikt, bijvoorbeeld Discord in een call." }));
+  }
+  box.append(el("h2", { textContent:"Pictogram" }));
+  box.append(field("Standaard", select(Object.entries(ICONS).map(([k, v]) => [k, v + "  " + (k || "geen")]), w.image ? "" : (w.icon || ""), v => edit(() => { delete w.image; if (v) w.icon = v; else delete w.icon; }))));
+  const grid = el("div", { className:"emoji" });
+  for (const ch of EMOJI) { const b = el("button", { textContent: ch }); b.onclick = () => emojiPicture(w, ch); grid.append(b); }
+  box.append(field("Of een emoji", grid));
+  const own = el("input", { placeholder:"typ zelf een emoji (Win + .)" });
+  own.onchange = () => { const ch = own.value.trim(); if (ch) emojiPicture(w, ch); };
+  box.append(own);
+  const file = el("input", { type:"file", accept:"image/*" });
+  file.onchange = () => file.files[0] && filePicture(w, file.files[0]);
+  box.append(field("Of een eigen plaatje (logo, foto)", file));
+  if (w.image || w.icon) {
+    box.append(range("Grootte pictogram", w.iconSize || (btn ? 48 : 36), 20, btn ? 240 : 120, 4, v => w.iconSize = v));
+    const x = el("button", { textContent:"Pictogram weghalen" });
+    x.onclick = () => edit(() => { delete w.image; delete w.icon; delete w.iconSize; });
+    box.append(x);
+  }
+  box.append(el("h2", { textContent:"Uiterlijk" }));
+  box.append(colorField(btn ? "Kleur van de knop" : "Kleur van de " + (w.type === "knob" ? "draaiknop" : "slider"), "color", w, btn ? t.card : t.accent));
+  if (!btn) box.append(colorField("Achtergrond", "bg", w, t.card));
+  if (!w.hideLabel) box.append(field("Tekstgrootte", select([["s","Klein"],["m","Normaal"],["l","Groot"]], w.textSize || "m", v => edit(() => { if (v === "m") delete w.textSize; else w.textSize = v; }))));
+  box.append(checkbox("Tekst laten zien", !w.hideLabel, v => w.hideLabel = !v));
+  if (!btn) box.append(checkbox("Percentage laten zien", !w.hideValue, v => w.hideValue = !v));
+  const all = el("button", { textContent:"Dit uiterlijk voor alles van dit soort op dit tabblad" });
+  all.onclick = () => edit(() => {
+    for (const o of cur().widgets) if (o !== w && o.type === w.type)
+      for (const k of ["color","bg","textSize","hideLabel","hideValue","iconSize","meter"]) { if (k in w) o[k] = w[k]; else delete o[k]; }
+  });
+  box.append(all);
+}
+function renderTheme() {
+  const t = theme();
+  $("#themes").replaceChildren(...Object.entries(THEMES).map(([name, c]) => {
+    const b = el("button", { textContent:name });
+    Object.assign(b.style, { background:c.card, color:c.text, borderColor:c.accent });
+    b.onclick = () => edit(() => profile.theme = { ...t, ...c });
+    return b;
+  }));
+  const set = (k, v) => profile.theme = { ...t, [k]: v };
+  const f = $("#themeFields"); f.replaceChildren();
+  for (const [k, text] of [["bg","Achtergrond"],["card","Knoppen"],["accent","Accent"],["text","Tekst"]]) {
+    const i = el("input", { type:"color", value:t[k] });
+    i.onchange = () => edit(() => set(k, i.value));
+    f.append(field(text, i));
+  }
+  f.append(range("Ronde hoeken", t.radius, 0, 48, 2, v => set("radius", v)));
+  f.append(range("Ruimte tussen knoppen", t.gap, 0, 40, 2, v => set("gap", v)));
+}
 function setAction(w, action) {
   w.action = action;
   if (action === "volume.mute_toggle") w.state = "muted";
@@ -173,13 +352,15 @@ function renderInspector() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
   if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
-  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop" }[w.type] }));
+  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst" }[w.type] }));
   if (!w.label_state) {
     const t = el("input", { value: w.label || "" });
     t.onchange = () => edit(() => w.label = t.value);
     box.append(field("Tekst", t));
   }
-  if (w.type !== "button") {
+  if (w.ext) {
+    box.append(el("div", { className:"hint", textContent:"Komt van de extensie “" + w.ext + "”." }));
+  } else if (w.type !== "button") {
     box.append(field("Regelt", select(SLIDES.map(s => [s[1], s[0]]), w.action, v => edit(() => {
       const s = SLIDES.find(s => s[1] === v);
       w.action = s[1]; w.state = s[2];
@@ -187,7 +368,6 @@ function renderInspector() {
       else { delete w.label_state; w.label = s[0]; }
     }))));
   } else {
-    box.append(field("Icoon", select(Object.entries(ICONS).map(([k, v]) => [k, v + "  " + (k || "geen")]), w.icon || "", v => edit(() => w.icon = v))));
     const kind = kindOf(w.action);
     const defaults = { web:"run:https://", program:"run:notepad.exe", media:"keys:media_play", keys:"keys:ctrl+c" };
     box.append(field("Wat doet hij", select([
@@ -217,6 +397,7 @@ function renderInspector() {
       box.append(field("Samen met", mods), field("Toets", select(KEYS.map(k => [k, k.toUpperCase()]), key, v => set(parts, v))));
     }
   }
+  appearance(box, w);
   const del = el("button", { className:"danger", textContent:"Verwijderen" });
   del.onclick = () => edit(() => { cur().widgets.splice(cur().widgets.indexOf(w), 1); sel = null; });
   box.append(del);
@@ -224,6 +405,7 @@ function renderInspector() {
 
 function sounds() { return { enabled:true, volume:50, ...profile.sounds }; }
 function render() {
+  renderTheme();
   const snd = sounds();
   $("#soundOn").textContent = snd.enabled ? "Aan" : "Uit";
   $("#soundOn").classList.toggle("on", snd.enabled);
@@ -237,6 +419,7 @@ function render() {
   renderScreen(); renderInspector();
 }
 
+addEventListener("resize", () => profile && renderScreen());
 $("#screen").onpointerdown = () => { sel = null; render(); };
 document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add));
 $("#undo").onclick = undo;
@@ -278,7 +461,7 @@ addEventListener("focus", async () => {
   try {
     const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
     if (!r.ok) throw new Error(await r.text());
-    profile = await r.json(); saved = JSON.stringify(profile); render(); status("Alles wat je verandert staat meteen op je tablet.");
+    profile = await r.json(); saved = JSON.stringify(profile); render(); loadExt(); status("Alles wat je verandert staat meteen op je tablet.");
   } catch (e) { status(e.message, true); }
 })();
 </script>

@@ -7,6 +7,8 @@ edition = "2021"
 serde_json = "1"
 tiny_http = "0.12"
 getrandom = "0.2"
+base64 = "0.22"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 
 [target.'cfg(windows)'.dependencies]

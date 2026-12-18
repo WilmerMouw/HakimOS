@@ -1,4 +1,5 @@
 mod audio;
+mod ext;
 mod input;
 mod studio;
 
@@ -44,6 +45,27 @@ fn set_sound_volume(value: Option<f64>) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
+fn widgets(profile: &Value) -> impl Iterator<Item = &Value> {
+    profile["pages"].as_array().into_iter().flatten().flat_map(|p| p["widgets"].as_array().into_iter().flatten())
+}
+
+pub fn icon_path(id: &str) -> Option<PathBuf> {
+    let ok = id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit());
+    ok.then(|| profile_path().parent().unwrap().join("icons").join(format!("{id}.png")))
+}
+
+fn levels(meters: &audio::Meters) -> Value {
+    let read = meters.read();
+    let of = |key: &str| read.iter().find(|(k, _)| k == key).map(|e| e.1).unwrap_or(0);
+    let mut m = Map::new();
+    m.insert("volume".into(), of("volume").into());
+    m.insert("mic".into(), of("mic").into());
+    for (i, s) in APP_SLOTS.lock().unwrap().iter().enumerate() {
+        m.insert(format!("app{i}"), s.as_deref().map(of).unwrap_or(0).into());
+    }
+    json!({"type": "levels", "values": m})
+}
+
 fn perform(action: &str, value: Option<f64>) -> Result<(), String> {
     let pct = || value.map(|x| x.clamp(0.0, 100.0).round() as u32).ok_or("missing value".to_string());
     match action {
@@ -52,6 +74,10 @@ fn perform(action: &str, value: Option<f64>) -> Result<(), String> {
         "volume.mute_toggle" => audio::toggle_mute(false),
         "mic.mute_toggle" => audio::toggle_mute(true),
         "system.lock" => input::lock(),
+        a if a.starts_with("ext:") => match ext::command(a) {
+            Some(real) => perform(&real, value),
+            None => Err(format!("unknown extension command {a:?}")),
+        },
         a => {
             if let Some(k) = a.strip_prefix("keys:") {
                 input::keys(k)
@@ -99,6 +125,7 @@ fn state() -> Value {
         m.insert(format!("app{i}.name"), app.map(|a| a.name.clone()).unwrap_or_default().into());
         m.insert(format!("app{i}"), app.map(|a| a.volume as i64).unwrap_or(-1).into());
     }
+    m.extend(ext::values());
     json!({"type": "state", "values": m})
 }
 
@@ -108,6 +135,15 @@ fn main() {
         Some("--get") => return println!("{:?}", audio::get(false)),
         Some("--state") => return println!("{}", state()),
         Some("--studio") => return studio::open(),
+        Some("--levels") => {
+            state();
+            let meters = audio::Meters::new();
+            for _ in 0..15 {
+                println!("{}", levels(&meters));
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            return;
+        }
         Some("--set") => {
             let p = args.get(2).and_then(|s| s.parse().ok()).expect("--set <0-100>");
             return audio::set(false, p).unwrap();
@@ -115,11 +151,16 @@ fn main() {
         _ => {}
     }
     let addr = args.get(1).cloned().unwrap_or("127.0.0.1:8787".into());
+    // A second agent on another port (for testing) must not touch the tablet's USB link.
+    let primary = addr.ends_with(":8787");
     let listener = TcpListener::bind(&addr).expect("cannot bind");
     println!("tabdeck-agent listening on ws://{addr}");
     let port = addr.rsplit(':').next().unwrap_or("8787").to_string();
-    std::thread::spawn(move || usb_link(port));
+    if primary {
+        std::thread::spawn(move || usb_link(port));
+    }
     std::thread::spawn(studio::serve);
+    std::thread::spawn(ext::manager);
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || serve(stream));
     }
@@ -156,6 +197,10 @@ fn serve(stream: TcpStream) {
     let mut sent = Value::Null;
     let mut next_poll = Instant::now();
     let mut next_file = Instant::now();
+    let mut images_sent: Vec<String> = vec![];
+    let mut meters: Option<(audio::Meters, Instant)> = None;
+    let mut next_levels = Instant::now();
+    let mut levels_sent = Value::Null;
     'conn: loop {
         if Instant::now() >= next_file {
             next_file = Instant::now() + Duration::from_millis(500);
@@ -164,6 +209,20 @@ fn serve(stream: TcpStream) {
                 stamp = now;
                 match load_profile() {
                     Ok(p) => {
+                        // Pictures go first, so they are there when the layout refers to them.
+                        for id in widgets(&p).filter_map(|w| w["image"].as_str()) {
+                            if images_sent.iter().any(|s| s == id) {
+                                continue;
+                            }
+                            let Some(data) = icon_path(id).and_then(|f| std::fs::read(f).ok()) else { continue };
+                            use base64::Engine;
+                            let b64 = base64::engine::general_purpose::STANDARD.encode(data);
+                            let msg = json!({"type": "image", "id": id, "data": b64}).to_string();
+                            if ws.send(Message::Text(msg)).is_err() {
+                                break 'conn;
+                            }
+                            images_sent.push(id.to_string());
+                        }
                         let msg = json!({"type": "profile", "profile": p}).to_string();
                         if ws.send(Message::Text(msg)).is_err() {
                             break;
@@ -174,6 +233,23 @@ fn serve(stream: TcpStream) {
                     }
                     Err(e) => eprintln!("profile: {e}"),
                 }
+            }
+        }
+        if Instant::now() >= next_levels {
+            next_levels = Instant::now() + Duration::from_millis(50);
+            if widgets(&profile).any(|w| w["meter"].as_bool() == Some(true)) {
+                if meters.as_ref().map(|m| m.1.elapsed() > Duration::from_secs(1)).unwrap_or(true) {
+                    meters = Some((audio::Meters::new(), Instant::now()));
+                }
+                let l = levels(&meters.as_ref().unwrap().0);
+                if l != levels_sent {
+                    if ws.send(Message::Text(l.to_string())).is_err() {
+                        break;
+                    }
+                    levels_sent = l;
+                }
+            } else {
+                meters = None;
             }
         }
         match ws.read() {

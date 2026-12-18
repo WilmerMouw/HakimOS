@@ -13,7 +13,7 @@ for l in sh(f"cat /proc/{pid}/maps").splitlines():
     if len(f) != 5 or f[1] != "rw-p" or hi - lo < size:
         continue
     mem = subprocess.check_output([adb, "exec-out", f"dd if=/proc/{pid}/mem bs=4096 skip={lo // 4096} count={(hi - lo) // 4096} 2>/dev/null"])
-    for px in (b"\x0d\x0b\x0b\xff", b"\x0d\x0b\x0b\x00"):
+    for px in (b"\x0d\x0b\x0b\xff", b"\x0d\x0b\x0b\x00", b"\x03\x02\x02\xff", b"\x03\x02\x02\x00", b"\x02\x02\x02\xff", b"\x02\x02\x02\x00"):
         at = mem.find(px * (W * 6))
         if at >= 0 and at + size <= len(mem):
             raw = mem[at:at + size]

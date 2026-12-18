@@ -1,3 +1,4 @@
+#include <fcntl.h>
 /* tabdeck shell: draws the profile it receives from the host agent with LVGL. */
 #include "lvgl.h"
 #include "cJSON.h"
@@ -19,8 +20,11 @@
 #define MAX_W 128
 #define MAX_P 8
 typedef struct {
-    lv_obj_t *obj, *card, *value, *label;
-    char type[16], action[160], state[32], label_state[32];
+    lv_obj_t *obj, *card, *value, *label, *meter;
+    uint32_t bg;
+    int target, shown;
+    char type[16], action[160], state[64], label_state[32], unit[12];
+    int max;
     int step;
 } widget_t;
 static widget_t W[MAX_W]; static int nW;
@@ -28,11 +32,9 @@ static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status;
 static int nP, page, SW = 1280, SH = 800;
 static cJSON *values;
 
-#define COL_BG     0x0b0b0d
-#define COL_CARD   0x18181b
-#define COL_TEXT   0xfafafa
-#define COL_DIM    0x8b8b94
-#define COL_ACCENT 0x3b82f6
+/* Theme colours; replaced by the profile's "theme" on every rebuild. */
+static uint32_t COL_BG, COL_CARD, COL_TEXT, COL_DIM, COL_ACCENT;
+static int RADIUS, GAP;
 #define COL_ALERT  0xdc2626
 
 static const struct { const char *name, *symbol; } ICONS[] = {
@@ -52,6 +54,46 @@ static const char *str(cJSON *o, const char *k) {
 static int num(cJSON *o, const char *k, int def) {
     cJSON *v = cJSON_GetObjectItem(o, k);
     return cJSON_IsNumber(v) ? v->valueint : def;
+}
+
+static uint32_t color(cJSON *o, const char *k, uint32_t def) {
+    const char *c = str(o, k);
+    return c[0] == '#' && strlen(c) == 7 ? (uint32_t)strtoul(c + 1, NULL, 16) : def;
+}
+static uint32_t mix(uint32_t a, uint32_t b, int pct) {   /* pct of a, rest b */
+    uint32_t r = 0;
+    for (int sh = 0; sh < 24; sh += 8)
+        r |= ((((a >> sh & 255) * pct + (b >> sh & 255) * (100 - pct)) / 100) << sh);
+    return r;
+}
+
+/* Pictures received from the PC: PNG files kept in memory, decoded by LVGL. */
+#define MAX_I 128
+static struct { char id[17]; lv_image_dsc_t dsc; int w; } images[MAX_I];
+static int nI;
+static void add_image(const char *id, const char *b64) {
+    if (strlen(id) != 16 || nI == MAX_I) return;
+    for (int i = 0; i < nI; i++) if (!strcmp(images[i].id, id)) return;
+    uint8_t *out = malloc(strlen(b64) * 3 / 4 + 3);
+    if (!out) return;
+    int n = 0, bits = 0; unsigned acc = 0;
+    for (const char *p = b64; *p && *p != '='; p++) {
+        int v = *p >= 'A' && *p <= 'Z' ? *p - 'A' : *p >= 'a' && *p <= 'z' ? *p - 'a' + 26
+              : *p >= '0' && *p <= '9' ? *p - '0' + 52 : *p == '+' ? 62 : *p == '/' ? 63 : -1;
+        if (v < 0) continue;
+        acc = acc << 6 | v; bits += 6;
+        if (bits >= 8) { bits -= 8; out[n++] = acc >> bits; }
+    }
+    if (n < 24) { free(out); return; }
+    strcpy(images[nI].id, id);
+    lv_image_dsc_t *d = &images[nI].dsc;
+    memset(d, 0, sizeof *d);
+    d->header.magic = LV_IMAGE_HEADER_MAGIC;
+    d->header.cf = LV_COLOR_FORMAT_RAW_ALPHA;
+    d->header.w = images[nI].w = out[18] << 8 | out[19];
+    d->header.h = out[22] << 8 | out[23];
+    d->data = out; d->data_size = n;
+    nI++;
 }
 
 static void on_event(lv_event_t *e) {
@@ -104,13 +146,16 @@ static void refresh(void) {
             } else {
                 lv_obj_remove_state(w->obj, LV_STATE_DISABLED);
                 lv_obj_set_style_opa(w->card, LV_OPA_COVER, 0);
-                lv_label_set_text_fmt(w->value, "%d%%", n);
+                lv_label_set_text_fmt(w->value, "%d%s", n, w->unit);
             }
             if (held) continue;
             if (!strcmp(w->type, "slider")) lv_slider_set_value(w->obj, n, LV_ANIM_OFF);
             else if (!strcmp(w->type, "knob")) lv_arc_set_value(w->obj, n);
+            else if (!strcmp(w->type, "gauge")) lv_bar_set_value(w->obj, n, LV_ANIM_OFF);
+        } else if (cJSON_IsString(v) && (!strcmp(w->type, "text") || !strcmp(w->type, "gauge"))) {
+            lv_label_set_text(w->value, v->valuestring);
         } else if (cJSON_IsBool(v)) {
-            lv_obj_set_style_bg_color(w->card, lv_color_hex(cJSON_IsTrue(v) ? COL_ALERT : COL_CARD), 0);
+            lv_obj_set_style_bg_color(w->card, lv_color_hex(cJSON_IsTrue(v) ? COL_ALERT : w->bg), 0);
         }
     }
 }
@@ -131,6 +176,50 @@ static void plain(lv_obj_t *o, int radius) {
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
 }
 
+static const char *symbol_of(const char *name) {
+    for (size_t k = 0; k < sizeof ICONS / sizeof *ICONS; k++)
+        if (!strcmp(ICONS[k].name, name)) return ICONS[k].symbol;
+    return NULL;
+}
+
+/* The widget's picture or symbol, if it has one. Returns the object and its height. */
+static lv_obj_t *make_icon(lv_obj_t *card, cJSON *it, int def_size, int max_size, int *h) {
+    int size = num(it, "iconSize", def_size);
+    if (size > max_size) size = max_size;
+    if (size < 16) size = 16;
+    for (int i = 0; i < nI; i++)
+        if (!strcmp(images[i].id, str(it, "image")) && images[i].w > 0) {
+            lv_obj_t *box = lv_obj_create(card);
+            plain(box, 0);
+            lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
+            lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(box, size, size);
+            lv_obj_t *img = lv_image_create(box);
+            lv_image_set_src(img, &images[i].dsc);
+            lv_image_set_scale(img, size * 256 / images[i].w);
+            lv_obj_center(img);
+            *h = size;
+            return box;
+        }
+    const char *sym = symbol_of(str(it, "icon"));
+    if (!sym) { *h = 0; return NULL; }
+    const lv_font_t *f = size >= 40 ? &lv_font_montserrat_48 : size >= 26 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+    lv_obj_t *l = text(card, sym, f, COL_TEXT);
+    *h = lv_font_get_line_height(f);
+    return l;
+}
+
+static lv_obj_t *make_meter(lv_obj_t *card, int w, int h) {
+    lv_obj_t *b = lv_bar_create(card);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_style_radius(b, 5, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 5, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x22c55e), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, 40, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x22c55e), LV_PART_INDICATOR);
+    return b;
+}
+
 static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, int ah, int gap) {
     if (nW == MAX_W) return;
     widget_t *w = &W[nW++];
@@ -139,64 +228,150 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     snprintf(w->action, sizeof w->action, "%s", str(it, "action"));
     snprintf(w->state, sizeof w->state, "%s", str(it, "state"));
     snprintf(w->label_state, sizeof w->label_state, "%s", str(it, "label_state"));
+    { cJSON *u = cJSON_GetObjectItem(it, "unit"); snprintf(w->unit, sizeof w->unit, "%s", cJSON_IsString(u) ? u->valuestring : "%"); }
+    w->max = num(it, "max", 100);
+    if (w->max < 1) w->max = 100;
     int gx = num(it, "x", 0), gy = num(it, "y", 0), gw = num(it, "w", 1), gh = num(it, "h", 1);
     int x = gx * aw / cols, y = gy * ah / rows;
     int iw = (gx + gw) * aw / cols - x - gap, ih = (gy + gh) * ah / rows - y - gap;
 
     int is_btn = !strcmp(w->type, "button");
+    int show_label = !cJSON_IsTrue(cJSON_GetObjectItem(it, "hideLabel"));
+    int show_value = !cJSON_IsTrue(cJSON_GetObjectItem(it, "hideValue"));
+    int meter = !is_btn && cJSON_IsTrue(cJSON_GetObjectItem(it, "meter"));
+    uint32_t accent = is_btn ? COL_ACCENT : color(it, "color", COL_ACCENT);
+    w->bg = color(it, is_btn ? "color" : "bg", COL_CARD);
+    const char *ts = str(it, "textSize");
+    const lv_font_t *font = *ts == 's' ? &lv_font_montserrat_16 : *ts == 'l' ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+    int lh = lv_font_get_line_height(font);
+
     lv_obj_t *card = is_btn ? lv_button_create(parent) : lv_obj_create(parent);
     w->card = card;
-    plain(card, 18);
+    plain(card, RADIUS);
     lv_obj_set_pos(card, x + gap / 2, y + gap / 2);
     lv_obj_set_size(card, iw, ih);
-    lv_obj_set_style_bg_color(card, lv_color_hex(COL_CARD), 0);
-    w->label = text(card, str(it, "label"), &lv_font_montserrat_20, is_btn ? COL_TEXT : COL_DIM);
+    lv_obj_set_style_bg_color(card, lv_color_hex(w->bg), 0);
+    w->label = text(card, str(it, "label"), font, is_btn ? COL_TEXT : COL_DIM);
     lv_label_set_long_mode(w->label, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(w->label, iw - 16);
-    lv_obj_set_height(w->label, 26);
+    lv_obj_set_width(w->label, iw > 20 ? iw - 16 : iw);
+    lv_obj_set_height(w->label, lh);
     lv_obj_set_style_text_align(w->label, LV_TEXT_ALIGN_CENTER, 0);
+    if (!show_label) lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
     w->value = text(card, "", &lv_font_montserrat_48, COL_TEXT);
+    if (!show_value) lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+
+    int icon_h = 0;
+    int room = ih - (show_label ? lh + 12 : 0) - 16;
+    if (room > iw - 16) room = iw - 16;
+    lv_obj_t *icon = make_icon(card, it, is_btn ? 48 : 36, is_btn ? room : ih / 3, &icon_h);
 
     if (is_btn) {
         w->obj = card;
-        lv_obj_set_style_bg_color(card, lv_color_hex(COL_ACCENT), LV_STATE_PRESSED);
-        for (size_t k = 0; k < sizeof ICONS / sizeof *ICONS; k++)
-            if (!strcmp(ICONS[k].name, str(it, "icon"))) lv_label_set_text(w->value, ICONS[k].symbol);
-        lv_obj_align(w->value, LV_ALIGN_CENTER, 0, -18);
-        lv_obj_align(w->label, LV_ALIGN_CENTER, 0, 38);
+        lv_obj_set_style_bg_color(card, lv_color_hex(mix(0xffffff, w->bg, 18)), LV_STATE_PRESSED);
+        int total = icon_h + (show_label ? lh + (icon ? 10 : 0) : 0), top = -total / 2;
+        if (icon) lv_obj_align(icon, LV_ALIGN_CENTER, 0, top + icon_h / 2);
+        lv_obj_align(w->label, LV_ALIGN_CENTER, 0, top + total - lh / 2);
         lv_obj_add_event_cb(card, on_event, LV_EVENT_CLICKED, w);
         lv_obj_add_event_cb(card, on_feel, LV_EVENT_PRESSED, w);
-        w->value = lv_obj_get_child(card, 1);
-    } else if (!strcmp(w->type, "slider")) {
-        lv_obj_align(w->label, LV_ALIGN_TOP_MID, 0, 12);
+        return;
+    }
+
+    int top = 12;
+    if (icon) { lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, top); top += icon_h + 6; }
+    if (show_label) { lv_obj_align(w->label, LV_ALIGN_TOP_MID, 0, top); top += lh + 10; }
+    int bottom = show_value ? 68 : 16;
+    int space = ih - top - bottom;
+    if (space < 30) space = 30;
+
+    if (!strcmp(w->type, "slider")) {
+        int flat = iw > ih * 13 / 10;
         w->obj = lv_slider_create(card);
-        lv_obj_set_size(w->obj, iw * 2 / 5, ih - 138);
-        lv_obj_align(w->obj, LV_ALIGN_TOP_MID, 0, 54);
-        lv_obj_set_style_radius(w->obj, 16, LV_PART_MAIN);
-        lv_obj_set_style_radius(w->obj, 16, LV_PART_INDICATOR);
+        if (flat) {
+            int th = space - (meter ? 20 : 0);
+            if (th > 56) th = 56;
+            if (th < 18) th = 18;
+            int y0 = top + (space - th - (meter ? 20 : 0)) / 2;
+            lv_obj_set_size(w->obj, iw - 40, th);
+            lv_obj_align(w->obj, LV_ALIGN_TOP_MID, 0, y0);
+            if (meter) {
+                w->meter = make_meter(card, iw - 40, 10);
+                lv_obj_align(w->meter, LV_ALIGN_TOP_MID, 0, y0 + th + 10);
+            }
+        } else {
+            int tw = iw * 2 / 5, mw = meter ? (iw > 150 ? 16 : 10) : 0, mg = meter ? 10 : 0;
+            if (tw > iw - mw - mg - 16) tw = iw - mw - mg - 16;
+            lv_obj_set_size(w->obj, tw, space);
+            lv_obj_align(w->obj, LV_ALIGN_TOP_MID, -(mw + mg) / 2, top);
+            if (meter) {
+                w->meter = make_meter(card, mw, space);
+                lv_obj_align(w->meter, LV_ALIGN_TOP_MID, tw / 2 + mg / 2, top);
+            }
+        }
+        lv_obj_set_style_radius(w->obj, RADIUS < 16 ? RADIUS : 16, LV_PART_MAIN);
+        lv_obj_set_style_radius(w->obj, RADIUS < 16 ? RADIUS : 16, LV_PART_INDICATOR);
         lv_obj_set_style_bg_opa(w->obj, LV_OPA_TRANSP, LV_PART_KNOB);
-        lv_obj_set_style_bg_color(w->obj, lv_color_hex(COL_ACCENT), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(w->obj, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR);
-        lv_obj_set_ext_click_area(w->obj, iw / 4);
+        lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_INDICATOR);
+        lv_obj_set_ext_click_area(w->obj, iw / 6);
         lv_obj_align(w->value, LV_ALIGN_BOTTOM_MID, 0, -12);
-        lv_obj_add_event_cb(w->obj, on_event, LV_EVENT_VALUE_CHANGED, w);
-        lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_PRESSED, w);
-        lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_VALUE_CHANGED, w);
+    } else if (!strcmp(w->type, "gauge") || !strcmp(w->type, "text")) {
+        lv_obj_set_style_text_font(w->value, ih < 150 ? &lv_font_montserrat_28 : &lv_font_montserrat_48, 0);
+        lv_label_set_long_mode(w->value, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(w->value, iw > 24 ? iw - 16 : iw);
+        lv_obj_set_style_text_align(w->value, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(w->value, lv_color_hex(accent), 0);
+        lv_obj_align(w->value, LV_ALIGN_CENTER, 0, show_label ? 10 : 0);
+        if (w->type[0] == 'g') {
+            w->obj = lv_bar_create(card);
+            lv_bar_set_range(w->obj, 0, w->max);
+            lv_obj_set_size(w->obj, iw > 60 ? iw - 40 : iw - 10, 12);
+            lv_obj_align(w->obj, LV_ALIGN_BOTTOM_MID, 0, -16);
+            lv_obj_set_style_radius(w->obj, 6, LV_PART_MAIN);
+            lv_obj_set_style_radius(w->obj, 6, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(w->obj, 50, LV_PART_MAIN);
+            lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_INDICATOR);
+        } else {
+            w->obj = card;
+        }
+        return;
     } else {
-        lv_obj_align(w->label, LV_ALIGN_TOP_MID, 0, 12);
         w->obj = lv_arc_create(card);
-        int d = (iw < ih ? iw : ih) * 3 / 4;
+        int avail_h = ih - top - 16, avail_w = iw - (meter ? 56 : 24);
+        int d = avail_w < avail_h ? avail_w : avail_h;
+        if (d < 40) d = 40;
         lv_obj_set_size(w->obj, d, d);
-        lv_obj_center(w->obj);
+        lv_obj_align(w->obj, LV_ALIGN_TOP_MID, meter ? -14 : 0, top + (avail_h - d) / 2);
         lv_obj_set_style_arc_width(w->obj, d / 12, LV_PART_MAIN);
         lv_obj_set_style_arc_width(w->obj, d / 12, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(w->obj, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(w->obj, lv_color_hex(0x27272a), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(w->obj, lv_color_hex(accent), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(w->obj, lv_color_hex(mix(accent, w->bg, 18)), LV_PART_MAIN);
         lv_obj_set_style_bg_color(w->obj, lv_color_hex(COL_TEXT), LV_PART_KNOB);
-        lv_obj_center(w->value);
-        lv_obj_add_event_cb(w->obj, on_event, LV_EVENT_VALUE_CHANGED, w);
-        lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_PRESSED, w);
-        lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_VALUE_CHANGED, w);
+        lv_obj_align_to(w->value, w->obj, LV_ALIGN_CENTER, -30, 0);
+        if (meter) {
+            w->meter = make_meter(card, 16, avail_h - 20);
+            lv_obj_align(w->meter, LV_ALIGN_TOP_RIGHT, -16, top + 10);
+        }
+    }
+    lv_obj_add_event_cb(w->obj, on_event, LV_EVENT_VALUE_CHANGED, w);
+    lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_PRESSED, w);
+    lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_VALUE_CHANGED, w);
+}
+
+/* Meters jump up at once and fall back smoothly. */
+static void animate_meters(void) {
+    static uint32_t last;
+    if (lv_tick_elaps(last) < 33) return;
+    last = lv_tick_get();
+    for (int i = 0; i < nW; i++) {
+        widget_t *w = &W[i];
+        if (!w->meter) continue;
+        int next = w->target > w->shown ? w->target : w->shown - 6;
+        if (next < w->target) next = w->target;
+        if (next == w->shown) continue;
+        w->shown = next;
+        lv_bar_set_value(w->meter, next, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(w->meter, lv_color_hex(next > 92 ? COL_ALERT : next > 78 ? 0xeab308 : 0x22c55e), LV_PART_INDICATOR);
     }
 }
 
@@ -214,9 +389,20 @@ static void build_ui(cJSON *profile) {
 #ifdef __linux__
     if (!osd_unsent) sound_level = snd_on ? num(snd, "volume", 50) : 0;
 #endif
+    cJSON *theme = cJSON_GetObjectItem(profile, "theme");
+    COL_BG = color(theme, "bg", 0x0b0b0d);
+    COL_CARD = color(theme, "card", 0x18181b);
+    COL_TEXT = color(theme, "text", 0xfafafa);
+    COL_ACCENT = color(theme, "accent", 0x3b82f6);
+    COL_DIM = mix(COL_TEXT, COL_CARD, 58);
+    RADIUS = num(theme, "radius", 18);
+    GAP = num(theme, "gap", 12);
+    if (RADIUS < 0) RADIUS = 0;
+    if (GAP < 0) GAP = 0;
+    if (GAP > 60) GAP = 60;
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-    int gap = SW / 100, bar = 64, status_w = 210;
+    int gap = GAP, bar = 64, status_w = 210;
     cJSON *list = cJSON_GetObjectItem(profile, "pages"), *p;
     int count = cJSON_GetArraySize(list);
     if (count > MAX_P) count = MAX_P;
@@ -225,7 +411,7 @@ static void build_ui(cJSON *profile) {
         if (nP == MAX_P) break;
         int i = nP++;
         tabs[i] = lv_button_create(scr);
-        plain(tabs[i], 14);
+        plain(tabs[i], RADIUS < 26 ? RADIUS : 26);
         lv_obj_set_pos(tabs[i], gap + i * tw, gap);
         lv_obj_set_size(tabs[i], tw - gap, bar - gap);
         lv_obj_center(text(tabs[i], str(p, "title"), &lv_font_montserrat_20, COL_TEXT));
@@ -252,8 +438,53 @@ static void build_ui(cJSON *profile) {
 /* Volume keys set how loud the touch sounds are; the PC stores the result in the profile. */
 static lv_obj_t *osd;
 static uint32_t osd_at;
+static lv_obj_t *off_dialog;
+static void close_dialog(lv_event_t *e) { (void)e; if (off_dialog) lv_obj_delete(off_dialog); off_dialog = NULL; }
+static void power_off(lv_event_t *e) {
+    (void)e;
+    int fd = open("/sys/class/backlight/backlight/brightness", O_WRONLY);
+    if (fd >= 0) { write(fd, "0", 1); close(fd); }
+    sync();
+    system("reboot -p");
+}
+static void ask_power_off(void) {
+    if (off_dialog) return;
+    off_dialog = lv_obj_create(lv_layer_top());
+    plain(off_dialog, 0);
+    lv_obj_set_size(off_dialog, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(off_dialog, lv_color_hex(0), 0);
+    lv_obj_set_style_bg_opa(off_dialog, 200, 0);
+    lv_obj_t *card = lv_obj_create(off_dialog);
+    plain(card, 24);
+    lv_obj_set_size(card, 520, 260);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x27272a), 0);
+    lv_obj_t *t = text(card, "Tablet uitzetten?", &lv_font_montserrat_28, 0xfafafa);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 34);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_button_create(card);
+        plain(b, 16);
+        lv_obj_set_size(b, 210, 80);
+        lv_obj_align(b, LV_ALIGN_BOTTOM_MID, i ? 115 : -115, -28);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i ? 0xdc2626 : 0x3f3f46), 0);
+        lv_obj_t *l = text(b, i ? "Uitzetten" : "Annuleren", &lv_font_montserrat_20, 0xfafafa);
+        lv_obj_center(l);
+        lv_obj_add_event_cb(b, i ? power_off : close_dialog, LV_EVENT_CLICKED, NULL);
+    }
+}
+static int screen_on = 1;
+static void set_screen(int on) {
+    int fd = open("/sys/class/backlight/backlight/brightness", O_WRONLY);
+    if (fd >= 0) { write(fd, on ? "200" : "0", on ? 3 : 1); close(fd); }
+    screen_on = on;
+}
+
 static void volume_keys(void) {
     int n = device_volume_keys();
+    int pw = device_power_key();
+    if (pw == 2) { if (!screen_on) set_screen(1); ask_power_off(); }
+    else if (pw == 1) set_screen(!screen_on);
+    else if (n && !screen_on) set_screen(1);
     if (n) {
         sound_level += n * 10;
         if (sound_level < 0) sound_level = 0;
@@ -303,6 +534,12 @@ static void pump(int ms) {
             if (m && !strcmp(str(m, "type"), "profile")) {
                 build_ui(cJSON_GetObjectItem(m, "profile"));
                 shown = -1;
+            } else if (m && !strcmp(str(m, "type"), "image")) {
+                add_image(str(m, "id"), str(m, "data"));
+            } else if (m && !strcmp(str(m, "type"), "levels")) {
+                cJSON *lv = cJSON_GetObjectItem(m, "values");
+                for (int i = 0; i < nW; i++)
+                    if (W[i].meter) W[i].target = num(lv, W[i].state, 0);
             } else if (m && !strcmp(str(m, "type"), "state")) {
                 cJSON_Delete(values);
                 values = cJSON_DetachItemFromObject(m, "values");
@@ -317,6 +554,7 @@ static void pump(int ms) {
 #ifdef __linux__
         volume_keys();
 #endif
+        animate_meters();
         lv_timer_handler();
         sleep_ms(5);
     } while ((int)lv_tick_elaps(t0) < ms);
@@ -414,6 +652,7 @@ int main(int argc, char **argv) {
     sound_init();
 #endif
     values = cJSON_CreateObject();
+    COL_BG = 0x0b0b0d; COL_DIM = 0x8b8b94;
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_center(text(scr, "Wachten op de pc...", &lv_font_montserrat_28, COL_DIM));

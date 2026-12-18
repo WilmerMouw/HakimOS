@@ -8,9 +8,11 @@ Get-Process tabdeck-agent, tabdeck-shell -ErrorAction SilentlyContinue | Stop-Pr
 Get-Process adb -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$src\*" -or $_.Path -like "$dest\*" } | Stop-Process
 Start-Sleep 1
 
-New-Item -ItemType Directory -Force "$dest\bin", "$dest\profiles" | Out-Null
+New-Item -ItemType Directory -Force "$dest\bin", "$dest\profiles", "$dest\extensions" | Out-Null
 Copy-Item "$src\build\tabdeck-agent.exe" "$dest\bin\" -Force
 Copy-Item "$src\build\platform-tools" "$dest\bin\" -Recurse -Force
+# Bundled extensions; ones installed later from Studio are left alone.
+Copy-Item "$src\extensions\*" "$dest\extensions\" -Recurse -Force
 # Never overwrite a layout that is already installed.
 if (-not (Test-Path "$dest\profiles\default.json")) { Copy-Item "$src\profiles\default.json" "$dest\profiles\" }
 

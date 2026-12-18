@@ -113,15 +113,32 @@ static void loopback_up(void) {
     close(s);
 }
 
+static int power_event;
+static long long power_down_ms;
+static long long now_ms(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+/* 1 = short press, 2 = held for 1.5 s. Cleared when read. */
+int device_power_key(void) { int p = power_event; power_event = 0; return p; }
+
 int device_volume_keys(void) {
     int n = 0;
     struct input_event e;
+    if (power_down_ms && now_ms() - power_down_ms > 1500) { power_event = 2; power_down_ms = 0; }
     for (int i = 0; i < nkeys; i++)
-        while (read(key_fd[i], &e, sizeof e) == sizeof e)
-            if (e.type == EV_KEY && (e.value == 1 || e.value == 2)) {
+        while (read(key_fd[i], &e, sizeof e) == sizeof e) {
+            if (e.type != EV_KEY) continue;
+            if (e.code == KEY_POWER) {
+                if (e.value == 1) power_down_ms = now_ms();
+                else if (e.value == 2 && power_down_ms && now_ms() - power_down_ms > 1500) { power_event = 2; power_down_ms = 0; }
+                else if (e.value == 0 && power_down_ms) { power_event = now_ms() - power_down_ms > 1500 ? 2 : 1; power_down_ms = 0; }
+            } else if (e.value == 1 || e.value == 2) {
                 if (e.code == KEY_VOLUMEUP) n++;
                 else if (e.code == KEY_VOLUMEDOWN) n--;
             }
+        }
     return n;
 }
 
@@ -133,7 +150,7 @@ static void open_volume_keys(void) {
         if (t < 0) continue;
         ioctl(t, EVIOCGBIT(EV_KEY, sizeof bits), bits);
         #define HAS(k) (bits[(k) / 8] & 1 << ((k) % 8))
-        if (HAS(KEY_VOLUMEUP) || HAS(KEY_VOLUMEDOWN)) key_fd[nkeys++] = t; else close(t);
+        if (HAS(KEY_VOLUMEUP) || HAS(KEY_VOLUMEDOWN) || HAS(KEY_POWER)) key_fd[nkeys++] = t; else close(t);
         #undef HAS
     }
 }

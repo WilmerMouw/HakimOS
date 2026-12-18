@@ -1,5 +1,6 @@
 #include "ws.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
 #include <winsock2.h>
@@ -29,6 +30,7 @@ int ws_connect(const char *host, int port) {
 #endif
     drop();
     struct sockaddr_in a; memset(&a, 0, sizeof a);
+    if (getenv("TABDECK_PORT")) port = atoi(getenv("TABDECK_PORT"));
     a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port);
     if (inet_pton(AF_INET, host, &a.sin_addr) != 1) return 0;
     fd = socket(AF_INET, SOCK_STREAM, 0);

@@ -5,7 +5,9 @@ use serde_json::Value;
 use std::path::PathBuf;
 use tiny_http::{Header, Method, Request, Response, Server};
 
-const ADDR: &str = "127.0.0.1:8788";
+fn addr() -> String {
+    format!("127.0.0.1:{}", std::env::var("TABDECK_STUDIO_PORT").unwrap_or("8788".into()))
+}
 
 fn token() -> String {
     let path: PathBuf = std::env::current_exe().unwrap().parent().unwrap().join("studio-token");
@@ -23,7 +25,7 @@ fn token() -> String {
 
 pub fn open() {
     // The token travels in the fragment, which browsers never send over the network.
-    let url = format!("http://{ADDR}/#{}", token());
+    let url = format!("http://{}/#{}", addr(), token());
     let edge = std::process::Command::new("cmd").args(["/C", "start", "", "msedge", &format!("--app={url}")]).status();
     if !edge.map(|s| s.success()).unwrap_or(false) {
         let _ = crate::input::run(&url);
@@ -39,11 +41,21 @@ fn validate(p: &Value) -> Result<(), String> {
     for page in pages {
         for w in page["widgets"].as_array().ok_or("widgets ontbreekt")? {
             n += 1;
-            if !matches!(w["type"].as_str(), Some("button" | "slider" | "knob")) {
-                return Err("onbekend type".into());
+            match w["type"].as_str() {
+                Some("button" | "slider" | "knob") => {
+                    if w["action"].as_str().map(|a| a.len() >= 160).unwrap_or(true) {
+                        return Err("actie ontbreekt of is te lang".into());
+                    }
+                }
+                Some("gauge" | "text") => {
+                    if w["state"].as_str().map(|a| a.is_empty() || a.len() >= 64).unwrap_or(true) {
+                        return Err("state ontbreekt of is te lang".into());
+                    }
+                }
+                _ => return Err("onbekend type".into()),
             }
-            if w["action"].as_str().map(|a| a.len() >= 160).unwrap_or(true) {
-                return Err("actie ontbreekt of is te lang".into());
+            if w["ext"].as_str().is_some_and(|e| !crate::ext::valid_id(e)) {
+                return Err("ongeldige extensie".into());
             }
         }
     }
@@ -65,40 +77,78 @@ fn save(body: &str) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
+fn body_of(req: &mut Request, max: u64) -> Result<Vec<u8>, String> {
+    let mut b = vec![];
+    std::io::Read::read_to_end(&mut std::io::Read::take(req.as_reader(), max), &mut b).map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
+fn save_icon(png: &[u8]) -> Result<String, String> {
+    // Must fit in one WebSocket frame to the tablet after base64.
+    if png.len() > 45_000 || !png.starts_with(b"\x89PNG") {
+        return Err("plaatje is te groot of geen PNG".into());
+    }
+    let hash = png.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let id = format!("{hash:016x}");
+    let path = crate::icon_path(&id).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(path, png).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
 fn header(req: &Request, name: &'static str) -> String {
     req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string()).unwrap_or_default()
 }
 
 pub fn serve() {
-    let server = match Server::http(ADDR) {
+    let addr = addr();
+    let server = match Server::http(&addr) {
         Ok(s) => s,
         Err(e) => return eprintln!("studio: {e}"),
     };
     let token = token();
     for mut req in server.incoming_requests() {
         let authed = header(&req, "X-Token") == token;
-        let (code, mime, body) = if header(&req, "Host") != ADDR {
-            (403, "text/plain", "verkeerde host".to_string())
+        let text = |code: u16, t: &str| (code, "text/plain", t.as_bytes().to_vec());
+        let url = req.url().to_string();
+        let (code, mime, body) = if header(&req, "Host") != addr {
+            text(403, "verkeerde host")
+        } else if url.starts_with("/api/") && !authed {
+            text(401, "open Studio via de snelkoppeling")
         } else {
-            match (req.method().clone(), req.url().to_string().as_str()) {
-                (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("studio.html").to_string()),
-                (_, "/api/profile") if !authed => (401, "text/plain", "open Studio via studio.cmd".to_string()),
-                (Method::Get, "/api/profile") => match std::fs::read_to_string(crate::profile_path()) {
+            match (req.method().clone(), url.as_str()) {
+                (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("studio.html").as_bytes().to_vec()),
+                (Method::Get, "/api/profile") => match std::fs::read(crate::profile_path()) {
                     Ok(t) => (200, "application/json", t),
-                    Err(e) => (500, "text/plain", e.to_string()),
+                    Err(e) => text(500, &e.to_string()),
                 },
-                (Method::Put, "/api/profile") => {
-                    let mut text = String::new();
-                    let read = std::io::Read::read_to_string(&mut std::io::Read::take(req.as_reader(), 60_000), &mut text);
-                    match read.map_err(|e| e.to_string()).and_then(|_| save(&text)) {
-                        Ok(()) => (200, "text/plain", "ok".to_string()),
-                        Err(e) => (400, "text/plain", e),
+                (Method::Put, "/api/profile") => match body_of(&mut req, 60_000).and_then(|b| save(&String::from_utf8_lossy(&b))) {
+                    Ok(()) => text(200, "ok"),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Post, "/api/icon") => match body_of(&mut req, 60_000).and_then(|b| save_icon(&b)) {
+                    Ok(id) => text(200, &id),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Get, "/api/ext") => (200, "application/json", serde_json::to_vec(&crate::ext::list()).unwrap()),
+                (Method::Post, "/api/ext") => match body_of(&mut req, 20_000_000).and_then(|b| crate::ext::install(&b)) {
+                    Ok(id) => text(200, &id),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Delete, u) if u.starts_with("/api/ext/") => match crate::ext::remove(&u[9..]) {
+                    Ok(()) => text(200, "ok"),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Get, u) if u.starts_with("/api/icon/") => {
+                    match crate::icon_path(&u[10..]).and_then(|f| std::fs::read(f).ok()) {
+                        Some(b) => (200, "image/png", b),
+                        None => text(404, "niet gevonden"),
                     }
                 }
-                _ => (404, "text/plain", "niet gevonden".to_string()),
+                _ => text(404, "niet gevonden"),
             }
         };
-        let r = Response::from_string(body)
+        let r = Response::from_data(body)
             .with_status_code(code)
             .with_header(Header::from_bytes("Content-Type", mime).unwrap());
         let _ = req.respond(r);
