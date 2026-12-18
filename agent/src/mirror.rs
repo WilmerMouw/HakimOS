@@ -34,7 +34,7 @@ fn request(s: &mut TcpStream) -> Option<(i32, i32, u64, usize)> {
     }
     let (w, h): (i32, i32) = (p[1].parse().ok()?, p[2].parse().ok()?);
     let (fps, mon): (u64, usize) = (p[3].parse().ok()?, p[4].parse().ok()?);
-    ((64..=1280).contains(&w) && (64..=800).contains(&h) && (1..=30).contains(&fps) && (1..=8).contains(&mon)).then_some((w, h, fps, mon))
+    ((64..=1280).contains(&w) && (64..=800).contains(&h) && (1..=30).contains(&fps) && (1..=9).contains(&mon)).then_some((w, h, fps, mon))
 }
 
 fn client(mut s: TcpStream) {
@@ -105,6 +105,12 @@ mod win {
                 let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut v as *mut _ as isize));
             }
             v.sort_by_key(|r| (r.left != 0 || r.top != 0, r.left, r.top)); // primary (at 0,0) first
+            if self.mon == 9 {
+                // 9 = the virtual 1280x800 display made for the tablet (if it exists)
+                if let Some(r) = v.iter().find(|r| (r.right - r.left, r.bottom - r.top) == (1280, 800) && (r.left != 0 || r.top != 0)) {
+                    return *r;
+                }
+            }
             v.get(self.mon - 1).or(v.first()).copied().unwrap_or(RECT { left: 0, top: 0, right: 1920, bottom: 1080 })
         }
 

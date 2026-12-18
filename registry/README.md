@@ -13,7 +13,7 @@ Installeer ze via Studio > Extensie-winkel.
 | [PC Monitor](pc-monitor.md) | 1.0.0 | Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet. |
 | [Pomodoro](pomodoro.md) | 1.0.0 | Focusblokken en pauzes met pieptoon en statistieken van vandaag. |
 | [Programmeren](programming.md) | 1.0.0 | Terminal, project openen, script starten en veelgebruikte code-sneltoetsen. |
-| [Tweede scherm](second-monitor.md) | 1.1.0 | Toont een monitor van je pc live op de tablet (spiegelen), met de juiste beeldverhouding en over het hele tabb |
+| [Tweede scherm](second-monitor.md) | 1.2.0 | Toont een monitor van je pc live op de tablet (spiegelen), met de juiste beeldverhouding en over het hele tabb |
 | [Soundboard](soundboard.md) | 1.0.0 | Speel geluiden af op je pc. Eigen .wav-bestanden toevoegen kan hierboven. Voor Discord: zie README.txt. |
 | [Weer](weather.md) | 1.0.0 | Live weer en voorspelling via Open-Meteo (geen account nodig). Zet je plaats in de instellingen. |
 | [Werkomgeving](work-env.md) | 1.0.0 | Start je apps en zet de vensters op de juiste monitor en plek. Pas layout.json aan in de extensiemap. |
