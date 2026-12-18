@@ -8,12 +8,7 @@ Maakt van een oude Android-tablet een Stream Deck voor je Windows-pc. De tablet 
 
 - **Bediening**: tabbladen met knoppen, sliders en draaiknoppen die je zelf indeelt. Windows-volume, microfoon, volume per programma (met niveaubalkjes), mediatoetsen, programma's en websites openen, sneltoetsen, pc vergrendelen.
 - **Studio**: sleep-editor op de pc met uitklapmenu's. Wijzigingen staan meteen op de tablet. Per widget pictogrammen, emoji, eigen plaatjes, kleuren en groottes, plus thema's (ook per tabblad).
-- **Extensies**: installeren, bijwerken en verwijderen via de ingebouwde winkel.
-  - Weer met animaties (regen, sneeuw, mist, onweer, zon, maan)
-  - Muziek met albumcover als achtergrond
-  - Live vliegtuigenkaart, pc-monitoring (processor, videokaart, geheugen, schijf, netwerk)
-  - Tweede scherm (spiegelt een pc-monitor), tekenen op je pc-scherm (1 vinger tekent, 2 wijzen, 3 wissen)
-  - Soundboard, equalizer-presets, downloads, agenda, pomodoro, werkomgevingen, willekeurig spel starten, programmeer-sneltoetsen
+- **Extensies**: voegen widgets en functies toe (weer, muziek, monitoring, tekenen en meer). Installeren, bijwerken en verwijderen kan via de ingebouwde winkel.
 - **Op de tablet**: spelletjes (dobbelsteen, munt, reactie, boter-kaas-en-eieren, memory), de Hakim-mascotte en intro, geluid bij aanraken, de fysieke aan/uit- en volumeknoppen.
 - **Koppelen**: de pc onthoudt je tablets. Een onbekende tablet opent deze pagina. Tabbladen wisselen automatisch per programma en je kunt een tabblad exporteren en importeren.
 - Extensies draaien alleen zolang hun tabblad open staat, dus er kost niets prestaties als je er niet naar kijkt.

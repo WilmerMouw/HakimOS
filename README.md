@@ -8,12 +8,7 @@ Turns an old Android tablet into a Stream Deck-style control surface for your Wi
 
 - **Controls**: tabs with buttons, sliders and knobs you arrange yourself. Windows volume, microphone, per-app volume (with level meters), media keys, launching programs and websites, shortcuts, locking the PC.
 - **Studio**: a drag-and-drop editor on the PC with drop-down sections. Changes show up on the tablet instantly. Per-widget icons, emoji, your own images, colors and sizes, plus themes (also per tab).
-- **Extensions**: install, update and remove from the built-in store.
-  - Weather with animations (rain, snow, fog, thunder, sun, moon)
-  - Music with album cover as background
-  - Live flight map, PC monitoring (CPU, GPU, RAM, disk, network)
-  - Second screen (mirrors a PC monitor), drawing on your PC screen (1 finger draws, 2 point, 3 clear)
-  - Soundboard, equalizer presets, downloads, calendar, pomodoro, work environments, random game launcher, programming shortcuts
+- **Extensions**: add widgets and features (weather, music, monitoring, drawing, and more). Install, update and remove them from the built-in store.
 - **On the tablet**: games (dice, coin, reaction, tic-tac-toe, memory), the Hakim mascot and intro, touch sounds, hardware power and volume keys.
 - **Pairing**: the PC remembers your tablets. An unknown tablet opens this page. Tabs can switch automatically per program, and a tab can be exported and imported.
 - Extensions only run while their tab is open, so nothing costs performance when you are not looking at it.
