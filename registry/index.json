@@ -48,14 +48,18 @@
   {
    "id": "drawing",
    "name": "Tekenen op je pc-scherm",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "HakimOS",
-   "description": "Teken met je vinger op de tablet en zie het bovenop alles op je pc. 1 vinger = tekenen, 2 vingers = wijzer (cursor), 3 vingers = alles wissen. Kies kleur en dikte bovenaan. Het tekenvenster laat klikken door en verschijnt alleen als er iets getekend is.",
+   "description": "Teken met je vinger op de tablet en zie het bovenop alles op je pc. Je hoofdmonitor staat als achtergrond op de tablet, zodat je precies ziet waar je tekent. 1 vinger = tekenen, 2 vingers = alles wissen. Houd je vinger even stil na een vierkant, cirkel, ovaal of lijn en die wordt een nette vorm. Kies kleur en dikte bovenaan; er zijn ook knoppen voor terug en wissen. Het tekenvenster laat klikken door en verschijnt alleen als er iets getekend is.",
    "compat": ">=0.3",
    "requires": "Alleen Windows 10/11 en USB-verbinding met de tablet.",
    "installguide": "Voeg 'Tekenvlak' toe op een eigen tabblad. Geen verdere instellingen.",
    "settings": [],
    "changelog": [
+    {
+     "version": "1.1.0",
+     "notes": "Hoofdmonitor als achtergrond, 2 vingers wissen, knoppen terug en wis, en vormen worden rechtgezet als je even stil houdt."
+    },
     {
      "version": "1.0.0",
      "notes": "Tekenen op het pc-scherm: 1 vinger tekent, 2 wijzen, 3 wissen."
@@ -64,9 +68,9 @@
    "screenshots": [
     "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/drawing.png"
    ],
-   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/drawing-1.0.0.zip",
-   "sha256": "c91bc2ce297cac4c69b3df4a34ceffa78a5ad9fcdbeba05fcaafcce837f5611a",
-   "size": 591
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/drawing-1.1.0.zip",
+   "sha256": "d4c9e0c635cbd920e3d4d945f1910dcd4cc7381537318a6cb6f255e6c93163a2",
+   "size": 745
   },
   {
    "id": "equalizer",
@@ -207,23 +211,27 @@
   {
    "id": "second-monitor",
    "name": "Tweede scherm",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "HakimOS",
-   "description": "Toont een monitor van je pc live op de tablet (spiegelen). Het beeld loopt alleen zolang het tabblad open staat. Een echt uitgebreid bureaublad kan met een virtueel beeldscherm-stuurprogramma op de pc: zet die monitor hier op het juiste nummer.",
+   "description": "Toont een monitor van je pc live op de tablet (spiegelen), met de juiste beeldverhouding en over het hele tabblad. Het beeld loopt alleen zolang het tabblad open staat. Een echt uitgebreid bureaublad kan met een virtueel beeldscherm-stuurprogramma op de pc: zet die monitor hier op het juiste nummer.",
    "compat": ">=0.3",
    "requires": "Tablet met USB-verbinding. Voor een echt uitgebreid bureaublad is een virtueel beeldscherm op de pc nodig.",
    "installguide": "Voeg 'Monitor 1' of 'Monitor 2' toe op een eigen tabblad. Kies de monitor en de beeldsnelheid in de widget.",
    "settings": [],
    "changelog": [
     {
+     "version": "1.1.0",
+     "notes": "Beeld vult het hele tabblad en houdt de beeldverhouding van de monitor aan (geen uitgerekt beeld, geen grote zwarte rand)."
+    },
+    {
      "version": "1.0.0",
      "notes": "Spiegelt een pc-monitor naar de tablet, rond 14 beelden per seconde."
     }
    ],
    "screenshots": [],
-   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/second-monitor-1.0.0.zip",
-   "sha256": "c69f8d7102a8a942cf98fc6cefb76c3b8039e0ec5738a42f28f8ab16b0826e91",
-   "size": 635
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/second-monitor-1.1.0.zip",
+   "sha256": "39fad4440ee0919e88b7ee794cdb9d312110b3fdae91af79faca79ec4e010151",
+   "size": 720
   },
   {
    "id": "soundboard",

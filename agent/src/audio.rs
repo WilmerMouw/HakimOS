@@ -63,6 +63,10 @@ mod imp {
         }
     }
     fn sessions() -> Result<Vec<(String, ISimpleAudioVolume)>, String> {
+        Ok(sessions_ex()?.into_iter().map(|(n, v, _)| (n, v)).collect())
+    }
+    /// Every audio session with its name, volume control and whether it is playing right now.
+    fn sessions_ex() -> Result<Vec<(String, ISimpleAudioVolume, bool)>, String> {
         let d = device(eRender)?;
         let mut out = vec![];
         unsafe {
@@ -76,14 +80,34 @@ mod imp {
                     continue;
                 }
                 let (Some(name), Ok(v)) = (process_name(pid), c.cast::<ISimpleAudioVolume>()) else { continue };
-                out.push((name, v));
+                let active = c2.GetState().map(|x| x == AudioSessionStateActive).unwrap_or(false);
+                out.push((name, v, active));
             }
         }
         Ok(out)
     }
-    pub fn apps() -> Result<Vec<App>, String> {
+    /// Programs that run quietly in the background and should never take a slider.
+    const BACKGROUND: &[&str] = &["msedgewebview2", "ovrserver_x64", "ovrservice", "claude", "steamwebhelper", "searchhost", "widgets", "runtimebroker", "audiodg", "svchost", "systemsettings", "textinputhost", "shellexperiencehost", "startmenuexperiencehost", "nvcontainer", "discordsystemhelper"];
+    static LAST_ACTIVE: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> = std::sync::Mutex::new(None);
+
+    /// Programs that are making sound now (or did in the last 90 seconds), without the background programs and
+    /// without the ones the user chose to ignore in Studio.
+    pub fn apps(ignore: &[String]) -> Result<Vec<App>, String> {
         let mut out: Vec<App> = vec![];
-        for (name, v) in sessions()? {
+        let now = std::time::Instant::now();
+        let mut guard = LAST_ACTIVE.lock().unwrap();
+        let seen = guard.get_or_insert_with(Default::default);
+        for (name, v, active) in sessions_ex()? {
+            let key = name.to_lowercase();
+            if BACKGROUND.contains(&key.as_str()) || ignore.iter().any(|i| *i == key) {
+                continue;
+            }
+            if active {
+                seen.insert(key.clone(), now);
+            }
+            if !seen.get(&key).is_some_and(|t| now.duration_since(*t).as_secs() < 90) {
+                continue;
+            }
             if out.iter().any(|a| a.name == name) {
                 continue;
             }
@@ -179,7 +203,7 @@ mod imp {
     pub fn toggle_mute(mic: bool) -> Result<(), String> {
         run(&["set-mute", node(mic), "toggle"]).map(|_| ())
     }
-    pub fn apps() -> Result<Vec<App>, String> {
+    pub fn apps(_ignore: &[String]) -> Result<Vec<App>, String> {
         Ok(vec![])
     }
     pub struct Meters;

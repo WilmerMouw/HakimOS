@@ -133,6 +133,10 @@
     <button id="storeAll" style="display:none">Alle updates installeren</button>
     <button id="storeReload">Vernieuwen</button>
   </div></details>
+  <details class="sec" data-k="audio"><summary>Volume per programma</summary><div class="sec-body">
+    <div class="hint">Een programma-slider laat alleen programma's zien die geluid maken. Achtergrondprogramma's (zoals Edge WebView, OVR Server en Claude) worden altijd overgeslagen.</div>
+    <label>Extra programma's negeren (met komma's)<input id="audioIgnore" placeholder="bijvoorbeeld spotify, discord"></label>
+  </div></details>
   <details class="sec" data-k="ext"><summary>Geïnstalleerde extensies</summary><div class="sec-body">
     <div id="extList" style="display:contents"></div>
     <label>Extensie installeren (zipbestand)<input id="extFile" type="file" accept=".zip"></label>
@@ -717,6 +721,7 @@ function render() {
     return b;
   }));
   $("#pageApp").value = cur().app || "";
+  $("#audioIgnore").value = (profile.audio?.ignore || []).join(", ");
   $("#pageTitle").value = cur().title; $("#cols").value = cur().grid.cols; $("#rows").value = cur().grid.rows;
   renderScreen(); renderInspector();
 }
@@ -725,6 +730,7 @@ addEventListener("resize", () => profile && renderScreen());
 $("#screen").onpointerdown = () => { sel = null; render(); };
 document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add));
 $("#undo").onclick = undo;
+$("#audioIgnore").onchange = e => edit(() => { profile.audio = { ...profile.audio, ignore:e.target.value.split(",").map(x => x.trim()).filter(Boolean) }; });
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undo(); }
 });

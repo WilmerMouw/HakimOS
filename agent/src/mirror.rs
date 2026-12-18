@@ -43,11 +43,17 @@ fn client(mut s: TcpStream) {
     let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
     let Some(mut cap) = Capture::new(w, h, mon) else { return };
     let every = Duration::from_millis(1000 / fps);
-    let mut out = vec![0u8; 4 + (w * h * 2) as usize];
+    // Frame: u32 length, then x, y, w, h (u16 each) of the part of the picture that shows the monitor, then RGB565 pixels.
+    const HDR: usize = 12;
+    let mut out = vec![0u8; HDR + (w * h * 2) as usize];
     out[..4].copy_from_slice(&((w * h * 2) as u32).to_le_bytes());
     loop {
         let t = Instant::now();
-        if !cap.grab(&mut out[4..]) || s.write_all(&out).is_err() {
+        let Some((x, y, cw, ch)) = cap.grab(&mut out[HDR..]) else { return };
+        for (i, v) in [x, y, cw, ch].iter().enumerate() {
+            out[4 + 2 * i..6 + 2 * i].copy_from_slice(&(*v as u16).to_le_bytes());
+        }
+        if s.write_all(&out).is_err() {
             return;
         }
         if let Some(rest) = every.checked_sub(t.elapsed()) {
@@ -78,6 +84,7 @@ mod win {
         h: i32,
         mon: usize,
         raw: Vec<u8>,
+        fit: (i32, i32, i32, i32),
     }
 
     impl Capture {
@@ -88,7 +95,7 @@ mod win {
                 let bmp = CreateCompatibleBitmap(screen, w, h);
                 let old = SelectObject(mem, bmp);
                 SetStretchBltMode(mem, HALFTONE);
-                Some(Capture { screen, mem, bmp, old, w, h, mon, raw: vec![0u8; (w * h * 4) as usize] })
+                Some(Capture { screen, mem, bmp, old, w, h, mon, raw: vec![0u8; (w * h * 4) as usize], fit: (-1, -1, -1, -1) })
             }
         }
 
@@ -101,17 +108,25 @@ mod win {
             v.get(self.mon - 1).or(v.first()).copied().unwrap_or(RECT { left: 0, top: 0, right: 1920, bottom: 1080 })
         }
 
-        /// Fills `out` with RGB565 pixels (little endian). False if capturing failed.
-        pub fn grab(&mut self, out: &mut [u8]) -> bool {
+        /// Fills `out` with RGB565 pixels (little endian), the monitor fitted inside the picture with its own
+        /// proportions (black bars instead of stretching). Returns the monitor's x, y, width, height in the picture.
+        pub fn grab(&mut self, out: &mut [u8]) -> Option<(i32, i32, i32, i32)> {
             let r = self.rect();
             let (sw, sh) = (r.right - r.left, r.bottom - r.top);
+            let scale = (self.w as f64 / sw as f64).min(self.h as f64 / sh as f64);
+            let (fw, fh) = (((sw as f64 * scale) as i32).clamp(2, self.w), ((sh as f64 * scale) as i32).clamp(2, self.h));
+            let (fx, fy) = ((self.w - fw) / 2, (self.h - fh) / 2);
             unsafe {
-                if !StretchBlt(self.mem, 0, 0, self.w, self.h, self.screen, r.left, r.top, sw, sh, SRCCOPY).as_bool() {
-                    return false;
+                if self.fit != (fx, fy, fw, fh) {
+                    self.fit = (fx, fy, fw, fh);
+                    let _ = PatBlt(self.mem, 0, 0, self.w, self.h, BLACKNESS);
+                }
+                if !StretchBlt(self.mem, fx, fy, fw, fh, self.screen, r.left, r.top, sw, sh, SRCCOPY).as_bool() {
+                    return None;
                 }
                 let mut ci = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
                 if GetCursorInfo(&mut ci).is_ok() && ci.flags.0 & 1 != 0 {
-                    let (cx, cy) = ((ci.ptScreenPos.x - r.left) * self.w / sw, (ci.ptScreenPos.y - r.top) * self.h / sh);
+                    let (cx, cy) = (fx + (ci.ptScreenPos.x - r.left) * fw / sw, fy + (ci.ptScreenPos.y - r.top) * fh / sh);
                     let _ = DrawIconEx(self.mem, cx, cy, HICON(ci.hCursor.0), 0, 0, 0, None, DI_NORMAL);
                 }
                 let mut bi = BITMAPINFO {
@@ -127,14 +142,14 @@ mod win {
                     ..Default::default()
                 };
                 if GetDIBits(self.mem, self.bmp, 0, self.h as u32, Some(self.raw.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS) == 0 {
-                    return false;
+                    return None;
                 }
             }
             for (px, o) in self.raw.chunks_exact(4).zip(out.chunks_exact_mut(2)) {
                 let v = ((px[2] as u16 & 0xF8) << 8) | ((px[1] as u16 & 0xFC) << 3) | (px[0] as u16 >> 3);
                 o.copy_from_slice(&v.to_le_bytes());
             }
-            true
+            Some((fx, fy, fw, fh))
         }
     }
 
@@ -157,7 +172,7 @@ impl Capture {
     fn new(_: i32, _: i32, _: usize) -> Option<Capture> {
         None
     }
-    fn grab(&mut self, _: &mut [u8]) -> bool {
-        false
+    fn grab(&mut self, _: &mut [u8]) -> Option<(i32, i32, i32, i32)> {
+        None
     }
 }

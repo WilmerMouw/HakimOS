@@ -1,9 +1,9 @@
 {
   "id": "drawing",
   "name": "Tekenen op je pc-scherm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "HakimOS",
-  "description": "Teken met je vinger op de tablet en zie het bovenop alles op je pc. 1 vinger = tekenen, 2 vingers = wijzer (cursor), 3 vingers = alles wissen. Kies kleur en dikte bovenaan. Het tekenvenster laat klikken door en verschijnt alleen als er iets getekend is.",
+  "description": "Teken met je vinger op de tablet en zie het bovenop alles op je pc. Je hoofdmonitor staat als achtergrond op de tablet, zodat je precies ziet waar je tekent. 1 vinger = tekenen, 2 vingers = alles wissen. Houd je vinger even stil na een vierkant, cirkel, ovaal of lijn en die wordt een nette vorm. Kies kleur en dikte bovenaan; er zijn ook knoppen voor terug en wissen. Het tekenvenster laat klikken door en verschijnt alleen als er iets getekend is.",
   "compat": ">=0.3",
   "widgets": [
     {
@@ -12,13 +12,17 @@
       "type": "draw",
       "state": "draw",
       "label": "Tekenen",
-      "w": 9,
-      "h": 6
+      "w": 12,
+      "h": 8
     }
   ],
   "installguide": "Voeg 'Tekenvlak' toe op een eigen tabblad. Geen verdere instellingen.",
   "requires": "Alleen Windows 10/11 en USB-verbinding met de tablet.",
   "changelog": [
+    {
+      "version": "1.1.0",
+      "notes": "Hoofdmonitor als achtergrond, 2 vingers wissen, knoppen terug en wis, en vormen worden rechtgezet als je even stil houdt."
+    },
     {
       "version": "1.0.0",
       "notes": "Tekenen op het pc-scherm: 1 vinger tekent, 2 wijzen, 3 wissen."

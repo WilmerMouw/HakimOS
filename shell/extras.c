@@ -542,8 +542,8 @@ typedef struct {
     uint8_t *buf[2];
     int show, w, h, fps, mon, fd;
     size_t have;
-    uint8_t hdr[4];
-    int hdrn;
+    uint8_t hdr[12];
+    int hdrn, rx, ry, rw, rh, x0, y0, quiet;   /* rx..rh: where the monitor sits in the picture */
     uint32_t last_try, t0, frames;
 } mirror_t;
 static mirror_t *MR[2];
@@ -582,9 +582,18 @@ static void mr_tick(mirror_t *m) {
     int back = 1 - m->show;
     for (int round = 0; round < 8; round++) {
         ssize_t n;
-        if (m->hdrn < 4) {
-            n = recv(m->fd, m->hdr + m->hdrn, 4 - m->hdrn, 0);
-            if (n > 0) { m->hdrn += (int)n; if (m->hdrn == 4) { uint32_t len; memcpy(&len, m->hdr, 4); if (len != size) { mr_close(m); return; } } continue; }
+        if (m->hdrn < 12) {
+            n = recv(m->fd, m->hdr + m->hdrn, 12 - m->hdrn, 0);
+            if (n > 0) {
+                m->hdrn += (int)n;
+                if (m->hdrn == 12) {
+                    uint32_t len; uint16_t r[4];
+                    memcpy(&len, m->hdr, 4); memcpy(r, m->hdr + 4, 8);
+                    if (len != size) { mr_close(m); return; }
+                    m->rx = r[0]; m->ry = r[1]; m->rw = r[2]; m->rh = r[3];
+                }
+                continue;
+            }
         } else {
             n = recv(m->fd, m->buf[back] + m->have, size - m->have, 0);
             if (n > 0) {
@@ -596,7 +605,7 @@ static void mr_tick(mirror_t *m) {
                     lv_image_cache_drop(&m->dsc);
                     lv_obj_invalidate(m->img);
                     uint32_t dt = tick_ms() - m->t0;
-                    if (dt > 1500) { lv_label_set_text_fmt(m->info, "%u fps", (unsigned)(m->frames * 1000 / dt)); m->t0 = tick_ms(); m->frames = 0; }
+                    if (dt > 1500) { if (!m->quiet) lv_label_set_text_fmt(m->info, "%u fps", (unsigned)(m->frames * 1000 / dt)); m->t0 = tick_ms(); m->frames = 0; }
                 }
                 continue;
             }
@@ -606,11 +615,20 @@ static void mr_tick(mirror_t *m) {
     }
 }
 
-void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) {
+/* Where the monitor sits inside a mirror picture, in card pixels (0 if no frame yet). */
+int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h) {
+    for (int i = 0; i < nMR; i++) if (MR[i]->card == card && MR[i]->rw > 0) {
+        *x = MR[i]->x0 + MR[i]->rx; *y = MR[i]->y0 + MR[i]->ry; *w = MR[i]->rw; *h = MR[i]->rh;
+        return 1;
+    }
+    return 0;
+}
+
+void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) {
     if (nMR >= 2 || w < 64 || h < 64) return;
     mirror_t *m = calloc(1, sizeof *m);
     MR[nMR++] = m;
-    m->card = card; m->fd = -1; m->w = w; m->h = h; m->mon = monitor < 1 ? 1 : monitor; m->fps = fps < 1 ? 15 : fps > 30 ? 30 : fps;
+    m->card = card; m->fd = -1; m->w = w; m->h = h; m->x0 = x0; m->y0 = y0; m->quiet = quiet; m->mon = monitor < 1 ? 1 : monitor; m->fps = fps < 1 ? 15 : fps > 30 ? 30 : fps;
     m->buf[0] = calloc(1, (size_t)w * h * 2); m->buf[1] = calloc(1, (size_t)w * h * 2);
     m->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     m->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -621,10 +639,13 @@ void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) {
     lv_obj_set_style_clip_corner(card, true, 0);
     m->img = lv_image_create(card);
     lv_image_set_src(m->img, &m->dsc);
-    lv_obj_set_pos(m->img, 0, 0);
-    m->info = label(card, "tweede scherm wordt gestart...", &lv_font_montserrat_16, 0x9ca3af);
+    lv_obj_set_pos(m->img, x0, y0);
+    lv_obj_remove_flag(m->img, LV_OBJ_FLAG_CLICKABLE);
+    m->info = label(card, quiet ? "" : "tweede scherm wordt gestart...", &lv_font_montserrat_16, 0x9ca3af);
     lv_obj_align(m->info, LV_ALIGN_TOP_RIGHT, -8, 6);
 }
+
+void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { extras_mirror_at(card, 0, 0, w, h, monitor, fps, 0); }
 
 static void mirror_tick(void) { for (int i = 0; i < nMR; i++) mr_tick(MR[i]); }
 static void mirror_reset(void) {
@@ -633,6 +654,8 @@ static void mirror_reset(void) {
 }
 #else
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { (void)card; (void)w; (void)h; (void)monitor; (void)fps; }
+void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) { (void)card; (void)x0; (void)y0; (void)w; (void)h; (void)monitor; (void)fps; (void)quiet; }
+int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h) { (void)card; (void)x; (void)y; (void)w; (void)h; return 0; }
 static void mirror_tick(void) {}
 static void mirror_reset(void) {}
 #endif
@@ -928,41 +951,54 @@ static void music_reset(void) {
 
 #ifndef _WIN32
 static const uint32_t PEN[] = { 0xff3b30, 0xffcc00, 0x34c759, 0x0a84ff, 0xffffff, 0xbf5af2 };
-typedef struct { lv_obj_t *card, *msg; uint32_t color; int size, prev_n, was_down; uint32_t last; } draw_t;
+typedef struct { lv_obj_t *card, *msg; uint32_t color; int size, prev_n, was_down, blocked; uint32_t last; } draw_t;
 static draw_t *DR;
 
+#define DR_HINT "1 vinger tekent - 2 vingers wissen - houd stil voor een nette vorm"
 static void dr_color(lv_event_t *e) {
     if (!DR) return;
     DR->color = PEN[(intptr_t)lv_event_get_user_data(e)];
-    lv_label_set_text(DR->msg, "1 vinger tekent - 2 wijzen - 3 wissen");
+    lv_label_set_text(DR->msg, DR_HINT);
 }
 static void dr_size(lv_event_t *e) {
     (void)e;
     if (!DR) return;
     DR->size = DR->size >= 24 ? 4 : DR->size + 8;
 }
+static void dr_undo(lv_event_t *e) { (void)e; ws_send("{\"type\":\"draw\",\"op\":\"undo\"}"); }
+static void dr_clear(lv_event_t *e) { (void)e; ws_send("{\"type\":\"draw\",\"op\":\"clear\"}"); }
 
+static lv_obj_t *dr_button(lv_obj_t *card, const char *text, int w, int h, lv_event_cb_t cb) {
+    lv_obj_t *s = shape(card, w, h, 10, 0x3a3a3e, 255);
+    lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s, cb, LV_EVENT_CLICKED, NULL);
+    label(s, text, &lv_font_montserrat_16, 0xffffff);
+    lv_obj_center(lv_obj_get_child(s, 0));
+    return s;
+}
+
+#define DR_BAR 60
 void extras_draw(lv_obj_t *card, int w, int h) {
     if (DR) return;
     DR = calloc(1, sizeof *DR);
     DR->card = card; DR->color = PEN[0]; DR->size = 12;
     lv_obj_set_style_pad_all(card, 0, 0);
-    DR->msg = label(card, "1 vinger tekent - 2 wijzen - 3 wissen", &lv_font_montserrat_16, 0x9ca3af);
+    /* the main monitor as the background, so you see exactly where you draw */
+    extras_mirror_at(card, 0, DR_BAR, w, h - DR_BAR, 1, 12, 1);
+    DR->msg = label(card, DR_HINT, &lv_font_montserrat_16, 0xd1d5db);
+    lv_obj_set_style_bg_color(DR->msg, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(DR->msg, 150, 0);
     lv_obj_align(DR->msg, LV_ALIGN_BOTTOM_MID, 0, -8);
-    int bw = imin(44, (w - 120) / 6);
+    int bw = imin(44, (w - 300) / 6);
     for (int i = 0; i < 6; i++) {
         lv_obj_t *b = shape(card, bw, bw, bw / 2, PEN[i], 255);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_pos(b, 10 + i * (bw + 8), 8);
         lv_obj_add_event_cb(b, dr_color, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    lv_obj_t *s = shape(card, 88, bw, 10, 0x3a3a3e, 255);
-    lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align(s, LV_ALIGN_TOP_RIGHT, -10, 8);
-    lv_obj_add_event_cb(s, dr_size, LV_EVENT_CLICKED, NULL);
-    label(s, "dikte", &lv_font_montserrat_16, 0xffffff);
-    lv_obj_center(lv_obj_get_child(s, 0));
-    (void)h;
+    lv_obj_align(dr_button(card, "dikte", 80, bw, dr_size), LV_ALIGN_TOP_RIGHT, -10, 8);
+    lv_obj_align(dr_button(card, "terug", 80, bw, dr_undo), LV_ALIGN_TOP_RIGHT, -100, 8);
+    lv_obj_align(dr_button(card, "wis", 70, bw, dr_clear), LV_ALIGN_TOP_RIGHT, -190, 8);
 }
 
 static void draw_tick(void) {
@@ -970,28 +1006,31 @@ static void draw_tick(void) {
     int xs[10], ys[10], n = 0;
     if (visible(DR->card)) n = device_touches(xs, ys, 10);
     lv_area_t a; lv_obj_get_coords(DR->card, &a);
-    int top = a.y1 + 60;                                  /* colour strip is not a drawing area */
-    if (n > 0 && ys[0] < top && n == 1) n = 0;
+    int top = a.y1 + DR_BAR;                               /* colour strip is not a drawing area */
     uint32_t now = tick_ms();
     if (n == 0) {
         if (DR->was_down) { ws_send("{\"type\":\"draw\",\"n\":0}"); DR->was_down = 0; }
-        DR->prev_n = 0;
+        DR->prev_n = 0; DR->blocked = 0;
         return;
     }
-    if (n >= 3) {
-        if (DR->prev_n < 3) ws_send("{\"type\":\"draw\",\"n\":3}");
-        DR->prev_n = 3; DR->was_down = 1;
+    if (n >= 2) {                                          /* two (or more) fingers: wipe, once */
+        if (DR->prev_n < 2 && !DR->blocked) ws_send("{\"type\":\"draw\",\"op\":\"clear\"}");
+        DR->prev_n = n; DR->blocked = 1;
+        if (DR->was_down) { ws_send("{\"type\":\"draw\",\"n\":0}"); DR->was_down = 0; }
         return;
     }
+    if (DR->blocked || ys[0] < top) { DR->prev_n = 1; return; }
     if (now - DR->last < 12) return;
     DR->last = now;
-    int w = a.x2 - a.x1 + 1, h = a.y2 - top + 1;
-    float fx = (float)(xs[0] - a.x1) / w, fy = (float)(ys[0] - top) / h;
-    if (n == 2) { fx = (fx + (float)(xs[1] - a.x1) / w) / 2; fy = (fy + (float)(ys[1] - top) / h) / 2; }
+    int rx, ry, rw, rh;                                    /* the monitor's place inside the picture */
+    if (!extras_mirror_rect(DR->card, &rx, &ry, &rw, &rh)) { rx = a.x1; ry = top; rw = a.x2 - a.x1 + 1; rh = a.y2 - top + 1; }
+    else { rx += a.x1; ry += a.y1; }
+    float fx = (float)(xs[0] - rx) / rw, fy = (float)(ys[0] - ry) / rh;
+    if (fx < 0) fx = 0; if (fx > 1) fx = 1; if (fy < 0) fy = 0; if (fy > 1) fy = 1;
     char m[120];
-    snprintf(m, sizeof m, "{\"type\":\"draw\",\"n\":%d,\"x\":%.4f,\"y\":%.4f,\"c\":\"%06x\",\"s\":%d}", n, fx, fy, (unsigned)DR->color, DR->size);
+    snprintf(m, sizeof m, "{\"type\":\"draw\",\"n\":1,\"x\":%.4f,\"y\":%.4f,\"c\":\"%06x\",\"s\":%d}", fx, fy, (unsigned)DR->color, DR->size);
     ws_send(m);
-    DR->prev_n = n; DR->was_down = 1;
+    DR->prev_n = 1; DR->was_down = 1;
 }
 static void draw_reset(void) { free(DR); DR = NULL; }
 #else

@@ -1,6 +1,6 @@
-# Tweede scherm  (v1.0.0)
+# Tweede scherm  (v1.1.0)
 
-Toont een monitor van je pc live op de tablet (spiegelen). Het beeld loopt alleen zolang het tabblad open staat. Een echt uitgebreid bureaublad kan met een virtueel beeldscherm-stuurprogramma op de pc: zet die monitor hier op het juiste nummer.
+Toont een monitor van je pc live op de tablet (spiegelen), met de juiste beeldverhouding en over het hele tabblad. Het beeld loopt alleen zolang het tabblad open staat. Een echt uitgebreid bureaublad kan met een virtueel beeldscherm-stuurprogramma op de pc: zet die monitor hier op het juiste nummer.
 
 ## Installeren
 
@@ -20,4 +20,5 @@ HakimOS >=0.3
 
 ## Wijzigingen
 
+- **1.1.0**: Beeld vult het hele tabblad en houdt de beeldverhouding van de monitor aan (geen uitgerekt beeld, geen grote zwarte rand).
 - **1.0.0**: Spiegelt een pc-monitor naar de tablet, rond 14 beelden per seconde.

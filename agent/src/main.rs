@@ -23,6 +23,26 @@ fn profile_path() -> PathBuf {
     exe.parent().unwrap().join("../profiles/default.json")
 }
 
+/// Programs the user told Studio to keep off the volume sliders (profile.audio.ignore), lower case, without ".exe".
+fn ignored_apps() -> Vec<String> {
+    static CACHE: Mutex<Option<(Option<SystemTime>, Vec<String>)>> = Mutex::new(None);
+    let stamp = std::fs::metadata(profile_path()).and_then(|m| m.modified()).ok();
+    let mut c = CACHE.lock().unwrap();
+    if let Some((s, list)) = c.as_ref() {
+        if *s == stamp {
+            return list.clone();
+        }
+    }
+    let list: Vec<String> = load_profile()
+        .map(|p| {
+            p["audio"]["ignore"].as_array().into_iter().flatten().filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_lowercase().trim_end_matches(".exe").to_string()).filter(|s| !s.is_empty()).collect()
+        })
+        .unwrap_or_default();
+    *c = Some((stamp, list.clone()));
+    list
+}
+
 fn load_profile() -> Result<Value, String> {
     let text = std::fs::read_to_string(profile_path()).map_err(|e| e.to_string())?;
     serde_json::from_str(&text).map_err(|e| e.to_string())
@@ -141,7 +161,7 @@ fn state() -> Value {
         m.insert("mic".into(), v.into());
         m.insert("mic_muted".into(), muted.into());
     }
-    let apps = audio::apps().unwrap_or_default();
+    let apps = audio::apps(&ignored_apps()).unwrap_or_default();
     let mut slots = APP_SLOTS.lock().unwrap();
     for s in slots.iter_mut() {
         if s.as_ref().is_some_and(|n| !apps.iter().any(|a| &a.name == n)) {

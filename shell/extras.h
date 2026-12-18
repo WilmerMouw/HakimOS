@@ -6,6 +6,8 @@
 void extras_reset(void);                                   /* before the UI is rebuilt */
 void extras_weather(lv_obj_t *card, int w, int h, const char *state_prefix);
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps);   /* PC screen on the tablet */
+void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet);
+int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h);   /* where the monitor sits in the picture */
 void extras_draw(lv_obj_t *card, int w, int h);                             /* finger drawing on the PC */
 void extras_music(lv_obj_t *card, int w, int h, const char *state_prefix);
 void extras_cover(const char *b64);                        /* 128x128 RGB565 from the PC, empty = none */
