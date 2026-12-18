@@ -13,6 +13,9 @@ Copy-Item "$src\build\tabdeck-agent.exe" "$dest\bin\" -Force
 Copy-Item "$src\build\platform-tools" "$dest\bin\" -Recurse -Force
 # Bundled extensions; ones installed later from Studio are left alone.
 Copy-Item "$src\extensions\*" "$dest\extensions\" -Recurse -Force
+# Extension registry (the store in Studio falls back to this copy when GitHub cannot be reached).
+New-Item -ItemType Directory -Force "$dest\registry" | Out-Null
+Copy-Item "$src\registry\*" "$dest\registry\" -Recurse -Force
 # Never overwrite a layout that is already installed.
 if (-not (Test-Path "$dest\profiles\default.json")) { Copy-Item "$src\profiles\default.json" "$dest\profiles\" }
 

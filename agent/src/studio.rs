@@ -188,6 +188,22 @@ pub fn serve() {
                         None => text(404, "niet gevonden"),
                     }
                 }
+                (Method::Get, u) if u.starts_with("/api/registry/") => {
+                    // The registry copy that came with the install (works offline, and while the GitHub copy is private).
+                    let rel = &u[14..];
+                    let ok = !rel.is_empty() && !rel.contains("..") && rel.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c));
+                    let ctype = match rel.rsplit('.').next() {
+                        Some("json") => "application/json",
+                        Some("zip") => "application/zip",
+                        Some("png") => "image/png",
+                        _ => "application/octet-stream",
+                    };
+                    let file = crate::ext::dir().parent().map(|p| p.join("registry").join(rel));
+                    match file.filter(|_| ok).and_then(|f| std::fs::read(f).ok()) {
+                        Some(b) => (200, ctype, b),
+                        None => text(404, "niet gevonden"),
+                    }
+                }
                 _ => text(404, "niet gevonden"),
             }
         };

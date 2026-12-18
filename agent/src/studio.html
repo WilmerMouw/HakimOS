@@ -598,7 +598,9 @@ document.querySelectorAll("details.sec[data-k]").forEach(d => {
 });
 const APP_VERSION = "0.3";
 const REGISTRY = "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/index.json";
-let STORE = null;
+let STORE = null, LOCAL = false;
+const RAWBASE = "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/";
+const localUrl = u => "/api/registry/" + u.slice(RAWBASE.length);
 const vnum = v => String(v).split(".").map(n => parseInt(n) || 0);
 const newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 const compatible = c => { const m = /^>=\s*([\d.]+)$/.exec(c || ""); return !m || !newer(m[1], APP_VERSION); };
@@ -607,7 +609,7 @@ async function installFromStore(e) {
   if (!compatible(e.compat)) { status(`“${e.name}” vraagt HakimOS ${e.compat.replace(">=", "")} of nieuwer.`, true); return false; }
   try {
     status(`“${e.name}” downloaden...`);
-    const r = await fetch(e.zip, { cache:"no-store" });
+    const r = LOCAL ? await api(localUrl(e.zip)) : await fetch(e.zip, { cache:"no-store" });
     if (!r.ok) throw new Error("download mislukt (" + r.status + ")");
     const buf = await r.arrayBuffer();
     if (await sha256(buf) !== e.sha256) throw new Error("het bestand klopt niet met het register");
@@ -620,7 +622,10 @@ async function installFromStore(e) {
 async function loadStore() {
   const box = $("#storeList");
   try {
-    const r = await fetch(REGISTRY + "?t=" + Date.now(), { cache:"no-store" });
+    let r = null;
+    try { r = await fetch(REGISTRY + "?t=" + Date.now(), { cache:"no-store" }); } catch {}
+    LOCAL = !(r && r.ok);
+    if (LOCAL) r = await api("/api/registry/index.json");        // not reachable (offline or private): use the copy from the install
     if (!r.ok) throw new Error(r.status);
     STORE = (await r.json()).extensions || [];
   } catch (err) { box.replaceChildren(el("div", { className:"hint", textContent:"De winkel is nu niet bereikbaar (geen internet?)." })); return; }
@@ -635,7 +640,10 @@ async function loadStore() {
     const add = (t, v) => v && body.append(el("div", { className:"hint" }, el("b", { textContent:t + ": " }), v));
     add("Instellen", e.installguide); add("Vereist", e.requires); add("Past bij", "HakimOS " + (e.compat || "alle versies").replace(">=", "") + (compatible(e.compat) ? "" : " (nieuwer dan jouw versie)"));
     if ((e.settings || []).length) add("Instellingen", e.settings.join(", "));
-    for (const u of e.screenshots || []) body.append(el("img", { className:"store-shot", src:u, loading:"lazy" }));
+    for (const u of e.screenshots || []) {
+      const img = el("img", { className:"store-shot", loading:"lazy" }); body.append(img);
+      if (LOCAL) api(localUrl(u)).then(r => r.blob()).then(b => img.src = URL.createObjectURL(b)); else img.src = u;
+    }
     if ((e.changelog || []).length) body.append(el("div", { className:"hint" }, el("b", { textContent:"Wijzigingen" }), el("ul", { className:"store-log" }, ...e.changelog.map(c => el("li", { textContent:c.version + ": " + c.notes })))));
     const b = el("button", { textContent: upd ? `Bijwerken naar ${e.version}` : mine ? "Opnieuw installeren" : "Installeren", className: mine && !upd ? "" : "on" });
     b.onclick = async () => { b.disabled = true; if (await installFromStore(e)) { await loadExt(); } loadStore(); };
