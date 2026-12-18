@@ -1,6 +1,7 @@
 mod audio;
 mod ext;
 mod input;
+mod mirror;
 mod studio;
 
 use serde_json::{json, Map, Value};
@@ -45,6 +46,38 @@ fn set_sound_volume(value: Option<f64>) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
+const REPO: &str = "https://github.com/WilmerMouw/HakimOS";
+
+pub fn devices_path() -> PathBuf {
+    profile_path().parent().unwrap().join("devices.json")
+}
+
+pub fn device_list() -> Vec<Value> {
+    std::fs::read_to_string(devices_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn forget_device(id: &str) -> Result<(), String> {
+    let list: Vec<Value> = device_list().into_iter().filter(|d| d["id"].as_str() != Some(id)).collect();
+    std::fs::write(devices_path(), serde_json::to_string_pretty(&list).unwrap()).map_err(|e| e.to_string())
+}
+
+/// A tablet says hello when it connects. Unknown ones are remembered and get the project page opened.
+fn device_seen(id: &str, name: &str) {
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return;
+    }
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut list = device_list();
+    match list.iter_mut().find(|d| d["id"].as_str() == Some(id)) {
+        Some(d) => d["last_seen"] = now.into(),
+        None => {
+            list.push(json!({"id": id, "name": name.chars().take(40).collect::<String>(), "first_seen": now, "last_seen": now}));
+            let _ = input::run(REPO);
+        }
+    }
+    let _ = std::fs::write(devices_path(), serde_json::to_string_pretty(&list).unwrap());
+}
+
 fn widgets(profile: &Value) -> impl Iterator<Item = &Value> {
     profile["pages"].as_array().into_iter().flatten().flat_map(|p| p["widgets"].as_array().into_iter().flatten())
 }
@@ -74,9 +107,10 @@ fn perform(action: &str, value: Option<f64>) -> Result<(), String> {
         "volume.mute_toggle" => audio::toggle_mute(false),
         "mic.mute_toggle" => audio::toggle_mute(true),
         "system.lock" => input::lock(),
-        a if a.starts_with("ext:") => match ext::command(a) {
-            Some(real) => perform(&real, value),
-            None => Err(format!("unknown extension command {a:?}")),
+        a if a.starts_with("ext:") => match ext::invoke(a, value) {
+            Ok(Some(real)) => perform(&real, value),
+            Ok(None) => Ok(()),
+            Err(e) => Err(e),
         },
         a => {
             if let Some(k) = a.strip_prefix("keys:") {
@@ -161,6 +195,7 @@ fn main() {
     }
     std::thread::spawn(studio::serve);
     std::thread::spawn(ext::manager);
+    std::thread::spawn(mirror::serve);
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || serve(stream));
     }
@@ -172,8 +207,10 @@ fn usb_link(port: String) {
     let bundled = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("platform-tools").join(name)));
     let adb = bundled.filter(|p| p.exists()).unwrap_or(name.into());
     let spec = format!("tcp:{port}");
+    let video = format!("tcp:{}", mirror::port());
     loop {
         let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
+        let _ = std::process::Command::new(&adb).args(["reverse", &video, &video]).output();
         std::thread::sleep(Duration::from_secs(3));
     }
 }
@@ -201,6 +238,8 @@ fn serve(stream: TcpStream) {
     let mut meters: Option<(audio::Meters, Instant)> = None;
     let mut next_levels = Instant::now();
     let mut levels_sent = Value::Null;
+    let mut next_fg = Instant::now();
+    let mut last_fg: Option<String> = None;
     'conn: loop {
         if Instant::now() >= next_file {
             next_file = Instant::now() + Duration::from_millis(500);
@@ -252,9 +291,34 @@ fn serve(stream: TcpStream) {
                 meters = None;
             }
         }
+        if Instant::now() >= next_fg {
+            next_fg = Instant::now() + Duration::from_secs(1);
+            let pages = profile["pages"].as_array().cloned().unwrap_or_default();
+            if pages.iter().any(|p| p["app"].as_str().is_some_and(|a| !a.is_empty())) {
+                let fg = input::foreground_exe();
+                if fg != last_fg {
+                    last_fg = fg.clone();
+                    let hit = fg.and_then(|fg| {
+                        pages.iter().position(|p| p["app"].as_str().is_some_and(|a| {
+                            let a = a.trim().to_lowercase();
+                            !a.is_empty() && (a == fg || format!("{a}.exe") == fg)
+                        }))
+                    });
+                    if let Some(i) = hit {
+                        if ws.send(Message::Text(json!({"type": "page", "index": i}).to_string())).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         match ws.read() {
             Ok(Message::Text(t)) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                    if v["type"] == "hello" {
+                        device_seen(v["id"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or("tablet"));
+                        continue;
+                    }
                     let a = v["action"].as_str().unwrap_or("");
                     let r = if a == "sound.volume" {
                         set_sound_volume(v["value"].as_f64())

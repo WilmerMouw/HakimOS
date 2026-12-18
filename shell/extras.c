@@ -1,0 +1,845 @@
+#include "extras.h"
+#include "sound.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int rnd(int n) { return n > 0 ? rand() % n : 0; }
+static int imin(int a, int b) { return a < b ? a : b; }
+static int imax(int a, int b) { return a > b ? a : b; }
+
+static int visible(lv_obj_t *o) {
+    for (; o; o = lv_obj_get_parent(o)) if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    return 1;
+}
+
+static lv_obj_t *shape(lv_obj_t *parent, int w, int h, int radius, uint32_t color, int opa) {
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_shadow_width(o, 0, 0);
+    lv_obj_set_style_pad_all(o, 0, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_set_style_bg_color(o, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(o, opa, 0);
+    lv_obj_set_size(o, w, h);
+    return o;
+}
+
+static lv_obj_t *label(lv_obj_t *parent, const char *s, const lv_font_t *f, uint32_t color) {
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, s);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    return l;
+}
+
+static uint32_t tick_ms(void) { return lv_tick_get(); }
+
+/* ------------------------------------------------------------------ weather */
+
+#define NP 28
+enum { K_CLEAR, K_CLOUD, K_FOG, K_RAIN, K_SNOW, K_STORM };
+typedef struct {
+    lv_obj_t *card, *p[NP], *city, *temp, *cond, *fc, *flash;
+    int x[NP], y[NP], v[NP], s[NP];
+    int kind, day, w, h;
+    uint32_t flash_at, flash_end, last;
+    char prefix[48];
+} weather_t;
+static weather_t *WX[2];
+static int nWX;
+
+static int kind_of(int code) {
+    if (code <= 1) return K_CLEAR;
+    if (code <= 3) return K_CLOUD;
+    if (code == 45 || code == 48) return K_FOG;
+    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return K_RAIN;
+    if ((code >= 71 && code <= 77) || code == 85 || code == 86) return K_SNOW;
+    if (code >= 95) return K_STORM;
+    return K_CLOUD;
+}
+
+static void wx_style(weather_t *x) {
+    static const uint32_t bg[] = { 0x2563eb, 0x475569, 0x6b7280, 0x1e3a5f, 0x64748b, 0x2b2140 };
+    uint32_t c = bg[x->kind];
+    if (x->kind == K_CLEAR && !x->day) c = 0x0f172a;
+    if (x->kind == K_CLOUD && !x->day) c = 0x1e293b;
+    lv_obj_set_style_bg_color(x->card, lv_color_hex(c), 0);
+    int w = x->w, h = x->h;
+    for (int i = 0; i < NP; i++) {
+        lv_obj_t *o = x->p[i];
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        x->x[i] = rnd(w); x->y[i] = rnd(h); x->v[i] = 1; x->s[i] = 4;
+        switch (x->kind) {
+        case K_CLEAR:
+            if (x->day && i < 3) {                     /* sun with two halos */
+                int d = h / 3 + i * h / 9;
+                lv_obj_set_size(o, d, d);
+                lv_obj_set_style_radius(o, d / 2, 0);
+                lv_obj_set_style_bg_color(o, lv_color_hex(i ? 0xfde68a : 0xfacc15), 0);
+                lv_obj_set_style_bg_opa(o, i ? 70 : 255, 0);
+                x->x[i] = w - d - w / 12 + i * h / 18; x->y[i] = h / 12 - i * h / 18;
+                lv_obj_set_pos(o, x->x[i], x->y[i]);
+                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            } else if (!x->day && i == 0) {            /* moon */
+                int d = h / 4;
+                lv_obj_set_size(o, d, d);
+                lv_obj_set_style_radius(o, d / 2, 0);
+                lv_obj_set_style_bg_color(o, lv_color_hex(0xe2e8f0), 0);
+                lv_obj_set_style_bg_opa(o, 255, 0);
+                lv_obj_set_pos(o, w - d - w / 10, h / 10);
+                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            } else if (!x->day && i > 0 && i < 20) {   /* stars */
+                lv_obj_set_size(o, 3, 3);
+                lv_obj_set_style_radius(o, 2, 0);
+                lv_obj_set_style_bg_color(o, lv_color_hex(0xffffff), 0);
+                lv_obj_set_style_bg_opa(o, 200, 0);
+                lv_obj_set_pos(o, x->x[i], x->y[i] * 2 / 3);
+                x->s[i] = rnd(1000);
+                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            }
+            break;
+        case K_CLOUD:
+            if (i < 4) {
+                int cw = w / 3 + rnd(w / 6), ch = h / 9 + rnd(h / 14);
+                lv_obj_set_size(o, cw, ch);
+                lv_obj_set_style_radius(o, ch / 2, 0);
+                lv_obj_set_style_bg_color(o, lv_color_hex(0xffffff), 0);
+                lv_obj_set_style_bg_opa(o, x->day ? 110 : 40, 0);
+                x->y[i] = h / 10 + i * h / 6; x->v[i] = 1 + i % 2;
+                lv_obj_set_pos(o, x->x[i], x->y[i]);
+                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            }
+            break;
+        case K_FOG:
+            if (i < 5) {
+                lv_obj_set_size(o, w * 3 / 4, h / 12);
+                lv_obj_set_style_radius(o, h / 24, 0);
+                lv_obj_set_style_bg_color(o, lv_color_hex(0xe5e7eb), 0);
+                lv_obj_set_style_bg_opa(o, 70, 0);
+                x->y[i] = h / 6 + i * h / 6; x->v[i] = 1;
+                lv_obj_set_pos(o, x->x[i], x->y[i]);
+                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            }
+            break;
+        case K_RAIN: case K_STORM:
+            lv_obj_set_size(o, 2, 12 + rnd(8));
+            lv_obj_set_style_radius(o, 1, 0);
+            lv_obj_set_style_bg_color(o, lv_color_hex(0x93c5fd), 0);
+            lv_obj_set_style_bg_opa(o, 200, 0);
+            x->v[i] = 7 + rnd(8);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            break;
+        case K_SNOW:
+            x->s[i] = 4 + rnd(5);
+            lv_obj_set_size(o, x->s[i], x->s[i]);
+            lv_obj_set_style_radius(o, x->s[i], 0);
+            lv_obj_set_style_bg_color(o, lv_color_hex(0xffffff), 0);
+            lv_obj_set_style_bg_opa(o, 220, 0);
+            x->v[i] = 1 + rnd(3);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            break;
+        }
+    }
+    x->flash_at = tick_ms() + 2500 + rnd(4000);
+}
+
+void extras_weather(lv_obj_t *card, int w, int h, const char *prefix) {
+    if (nWX >= 2) return;
+    weather_t *x = calloc(1, sizeof *x);
+    WX[nWX++] = x;
+    x->card = card; x->w = w; x->h = h; x->day = 1; x->kind = K_CLOUD;
+    snprintf(x->prefix, sizeof x->prefix, "%s", prefix);
+    lv_obj_set_style_clip_corner(card, true, 0);
+    for (int i = 0; i < NP; i++) x->p[i] = shape(card, 4, 4, 2, 0xffffff, 255);
+    x->flash = shape(card, w, h, 0, 0xffffff, 255);
+    lv_obj_set_style_opa(x->flash, 0, 0);
+    const lv_font_t *big = h >= 200 ? &lv_font_montserrat_48 : &lv_font_montserrat_28;
+    x->city = label(card, "", &lv_font_montserrat_20, 0xffffff);
+    x->temp = label(card, "--", big, 0xffffff);
+    x->cond = label(card, "Weer laden...", &lv_font_montserrat_20, 0xffffff);
+    x->fc = label(card, "", &lv_font_montserrat_16, 0xffffff);
+    lv_obj_align(x->city, LV_ALIGN_TOP_LEFT, 16, 12);
+    lv_obj_align(x->temp, LV_ALIGN_LEFT_MID, 16, -h / 12);
+    lv_obj_align(x->cond, LV_ALIGN_LEFT_MID, 16, h / 8 + (h >= 200 ? 14 : 0));
+    lv_obj_set_width(x->fc, w - 24);
+    lv_label_set_long_mode(x->fc, LV_LABEL_LONG_DOT);
+    lv_obj_align(x->fc, LV_ALIGN_BOTTOM_LEFT, 16, -12);
+    wx_style(x);
+}
+
+static const char *vstr(cJSON *v, const char *prefix, const char *key, const char *def) {
+    char k[80];
+    snprintf(k, sizeof k, "%s.%s", prefix, key);
+    cJSON *i = cJSON_GetObjectItem(v, k);
+    return cJSON_IsString(i) ? i->valuestring : def;
+}
+static int vnum(cJSON *v, const char *prefix, const char *key, int def) {
+    char k[80];
+    snprintf(k, sizeof k, "%s.%s", prefix, key);
+    cJSON *i = cJSON_GetObjectItem(v, k);
+    return cJSON_IsNumber(i) ? i->valueint : def;
+}
+
+void extras_values(cJSON *values) {
+    for (int n = 0; n < nWX; n++) {
+        weather_t *x = WX[n];
+        lv_label_set_text(x->city, vstr(values, x->prefix, "city", ""));
+        lv_label_set_text(x->temp, vstr(values, x->prefix, "temp", "--"));
+        lv_label_set_text(x->cond, vstr(values, x->prefix, "cond", "Weer laden..."));
+        lv_label_set_text(x->fc, vstr(values, x->prefix, "forecast", ""));
+        int kind = kind_of(vnum(values, x->prefix, "code", 3)), day = vnum(values, x->prefix, "is_day", 1);
+        if (kind != x->kind || day != x->day) { x->kind = kind; x->day = day; wx_style(x); }
+    }
+}
+
+static void wx_tick(weather_t *x) {
+    uint32_t now = tick_ms();
+    if (now - x->last < 33) return;
+    x->last = now;
+    int w = x->w, h = x->h;
+    for (int i = 0; i < NP; i++) {
+        lv_obj_t *o = x->p[i];
+        switch (x->kind) {
+        case K_CLEAR:
+            if (x->day && i < 3) lv_obj_set_style_bg_opa(o, i == 0 ? 255 : 50 + (int)((now / 12 + i * 90) % 60), 0);
+            else if (!x->day && i > 0 && i < 20) lv_obj_set_style_bg_opa(o, 70 + (int)((now / 6 + x->s[i]) % 140), 0);
+            break;
+        case K_CLOUD: case K_FOG:
+            if (i < (x->kind == K_CLOUD ? 4 : 5)) {
+                x->x[i] += x->v[i];
+                if (x->x[i] > w) x->x[i] = -lv_obj_get_width(o);
+                lv_obj_set_x(o, x->x[i]);
+            }
+            break;
+        case K_RAIN: case K_STORM:
+            x->y[i] += x->v[i];
+            x->x[i] -= 1;
+            if (x->y[i] > h) { x->y[i] = -20; x->x[i] = rnd(w + 40); }
+            lv_obj_set_pos(o, x->x[i], x->y[i]);
+            break;
+        case K_SNOW:
+            x->y[i] += x->v[i];
+            x->x[i] += ((int)((now / 250 + i) % 5)) - 2;
+            if (x->y[i] > h) { x->y[i] = -10; x->x[i] = rnd(w); }
+            lv_obj_set_pos(o, x->x[i], x->y[i]);
+            break;
+        }
+    }
+    if (x->kind == K_STORM) {
+        if (now >= x->flash_at) { x->flash_end = now + 140; x->flash_at = now + 3000 + rnd(5000); }
+        lv_obj_set_style_opa(x->flash, now < x->flash_end ? 150 : 0, 0);
+    } else {
+        lv_obj_set_style_opa(x->flash, 0, 0);
+    }
+}
+
+/* -------------------------------------------------------------------- games */
+
+typedef struct game game_t;
+struct game {
+    lv_obj_t *card, *c[12], *msg;
+    lv_timer_t *t;
+    int kind, w, h, n, a, b;
+    int board[9], seen[12], face[12];
+    uint32_t t0, best;
+    uint32_t accent, text;
+};
+static game_t *GAMES[8];
+static int nGAMES;
+
+static void game_timer(game_t *g, lv_timer_cb_t cb, int ms, int repeat) {
+    if (g->t) lv_timer_delete(g->t);
+    g->t = lv_timer_create(cb, ms, g);
+    lv_timer_set_repeat_count(g->t, repeat);
+}
+
+/* dice */
+static const int PIPS[7] = { 0, 0x010, 0x101, 0x111, 0x145, 0x155, 0x16D };
+static void dice_show(game_t *g, int v) {
+    for (int i = 0; i < 9; i++) {
+        if (PIPS[v] >> i & 1) lv_obj_remove_flag(g->c[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(g->c[i], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+static void dice_step(lv_timer_t *t) {
+    game_t *g = lv_timer_get_user_data(t);
+    g->n++;
+    dice_show(g, 1 + rnd(6));
+    sound_play(SOUND_TICK);
+    if (g->n >= 9) { g->t = NULL; dice_show(g, g->a = 1 + rnd(6)); sound_play(SOUND_CLICK); }
+}
+static void dice_click(lv_event_t *e) {
+    game_t *g = lv_event_get_user_data(e);
+    g->n = 0;
+    game_timer(g, dice_step, 70, 9);
+}
+
+/* coin */
+static void coin_set(game_t *g, int heads) {
+    lv_label_set_text(g->msg, heads ? "KOP" : "MUNT");
+    lv_obj_center(g->msg);
+}
+static void coin_step(lv_timer_t *t) {
+    game_t *g = lv_timer_get_user_data(t);
+    g->n++;
+    int w = g->w < g->h ? g->w : g->h;
+    int d = w * 7 / 10;
+    int phase = g->n % 4;                                  /* squash the coin to look like it spins */
+    lv_obj_set_width(g->c[0], phase == 1 || phase == 3 ? d / 4 : d);
+    lv_obj_center(g->c[0]);
+    coin_set(g, g->n % 2);
+    sound_play(SOUND_TICK);
+    if (g->n >= 11) { g->t = NULL; lv_obj_set_width(g->c[0], d); lv_obj_center(g->c[0]); coin_set(g, g->a = rnd(2)); sound_play(SOUND_CLICK); }
+}
+static void coin_click(lv_event_t *e) {
+    game_t *g = lv_event_get_user_data(e);
+    g->n = 0;
+    game_timer(g, coin_step, 90, 11);
+}
+
+/* reaction time */
+static void react_paint(game_t *g, uint32_t bg, const char *a, const char *b) {
+    lv_obj_set_style_bg_color(g->card, lv_color_hex(bg), 0);
+    lv_label_set_text(g->msg, a);
+    lv_label_set_text(g->c[0], b);
+    lv_obj_set_width(g->c[0], g->w - 20);
+    lv_label_set_long_mode(g->c[0], LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(g->c[0], LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(g->msg);
+    lv_obj_align(g->c[0], LV_ALIGN_BOTTOM_MID, 0, -14);
+}
+static void react_go(lv_timer_t *t) {
+    game_t *g = lv_timer_get_user_data(t);
+    g->t = NULL; g->n = 2; g->t0 = tick_ms();
+    react_paint(g, 0x16a34a, "NU!", "tik!");
+    sound_play(SOUND_TAB);
+}
+static void react_click(lv_event_t *e) {
+    game_t *g = lv_event_get_user_data(e);
+    char s[64];
+    if (g->n == 1) {                                       /* too early */
+        if (g->t) { lv_timer_delete(g->t); g->t = NULL; }
+        g->n = 0;
+        react_paint(g, 0xb91c1c, "Te vroeg!", "tik om opnieuw te proberen");
+    } else if (g->n == 2) {
+        uint32_t ms = tick_ms() - g->t0;
+        if (!g->best || ms < g->best) g->best = ms;
+        g->n = 0;
+        snprintf(s, sizeof s, "%u ms", (unsigned)ms);
+        char b[64];
+        snprintf(b, sizeof b, "beste: %u ms - tik om opnieuw", (unsigned)g->best);
+        react_paint(g, 0x1d4ed8, s, b);
+        sound_play(SOUND_CLICK);
+    } else {
+        g->n = 1;
+        react_paint(g, 0xb91c1c, "Wacht...", "tik als het groen wordt");
+        game_timer(g, react_go, 1200 + rnd(3500), 1);
+    }
+}
+
+/* tic tac toe */
+static const int LINES[8][3] = { {0,1,2},{3,4,5},{6,7,8},{0,3,6},{1,4,7},{2,5,8},{0,4,8},{2,4,6} };
+static int ttt_winner(game_t *g) {
+    for (int i = 0; i < 8; i++) {
+        int a = g->board[LINES[i][0]];
+        if (a && a == g->board[LINES[i][1]] && a == g->board[LINES[i][2]]) return a;
+    }
+    for (int i = 0; i < 9; i++) if (!g->board[i]) return 0;
+    return 3;
+}
+static int ttt_find(game_t *g, int who) {
+    for (int i = 0; i < 8; i++) {
+        int n = 0, e = -1;
+        for (int k = 0; k < 3; k++) { int v = g->board[LINES[i][k]]; if (v == who) n++; else if (!v) e = LINES[i][k]; }
+        if (n == 2 && e >= 0) return e;
+    }
+    return -1;
+}
+static void ttt_draw(game_t *g) {
+    for (int i = 0; i < 9; i++) lv_label_set_text(lv_obj_get_child(g->c[i], 0), g->board[i] == 1 ? "X" : g->board[i] == 2 ? "O" : "");
+}
+static void ttt_click(lv_event_t *e) {
+    game_t *g = lv_event_get_user_data(e);
+    lv_obj_t *t = lv_event_get_target_obj(e);
+    int cell = -1;
+    for (int i = 0; i < 9; i++) if (g->c[i] == t) cell = i;
+    if (cell < 0) return;
+    if (g->n) {                                            /* finished: start again */
+        memset(g->board, 0, sizeof g->board); g->n = 0;
+        lv_obj_add_flag(g->msg, LV_OBJ_FLAG_HIDDEN); ttt_draw(g); return;
+    }
+    if (g->board[cell]) return;
+    g->board[cell] = 1;
+    sound_play(SOUND_CLICK);
+    int w = ttt_winner(g);
+    if (!w) {
+        int m = ttt_find(g, 2);
+        if (m < 0) m = ttt_find(g, 1);
+        if (m < 0 && !g->board[4]) m = 4;
+        if (m < 0) { int c[4] = {0,2,6,8}, s = rnd(4); for (int k = 0; k < 4 && m < 0; k++) if (!g->board[c[(s + k) % 4]]) m = c[(s + k) % 4]; }
+        if (m < 0) for (int k = 0; k < 9 && m < 0; k++) if (!g->board[k]) m = k;
+        if (m >= 0) g->board[m] = 2;
+        w = ttt_winner(g);
+    }
+    ttt_draw(g);
+    if (w) {
+        g->n = 1;
+        lv_label_set_text(g->msg, w == 1 ? "Jij wint! (tik voor nieuw spel)" : w == 2 ? "Computer wint (tik voor nieuw spel)" : "Gelijkspel (tik voor nieuw spel)");
+        lv_obj_remove_flag(g->msg, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(g->msg, LV_ALIGN_BOTTOM_MID, 0, -4);
+    }
+}
+
+/* memory */
+static const char *FACES[6] = { LV_SYMBOL_AUDIO, LV_SYMBOL_VIDEO, LV_SYMBOL_HOME, LV_SYMBOL_SETTINGS, LV_SYMBOL_BELL, LV_SYMBOL_EYE_OPEN };
+static void mem_paint(game_t *g, int i) {
+    int open = g->seen[i];
+    lv_label_set_text(lv_obj_get_child(g->c[i], 0), open ? FACES[g->face[i]] : "?");
+    lv_obj_set_style_bg_color(g->c[i], lv_color_hex(open == 2 ? 0x15803d : open == 1 ? g->accent : 0x3f3f46), 0);
+}
+static void mem_hide(lv_timer_t *t) {
+    game_t *g = lv_timer_get_user_data(t);
+    g->t = NULL;
+    for (int i = 0; i < 12; i++) if (g->seen[i] == 1) { g->seen[i] = 0; mem_paint(g, i); }
+    g->a = -1;
+}
+static void mem_click(lv_event_t *e) {
+    game_t *g = lv_event_get_user_data(e);
+    lv_obj_t *t = lv_event_get_target_obj(e);
+    int i = -1;
+    for (int k = 0; k < 12; k++) if (g->c[k] == t) i = k;
+    if (i < 0 || g->t) return;
+    if (g->n < 0) {                                        /* finished: new game */
+        for (int k = 0; k < 12; k++) { g->face[k] = k / 2; g->seen[k] = 0; }
+        for (int k = 11; k > 0; k--) { int j = rnd(k + 1), x = g->face[k]; g->face[k] = g->face[j]; g->face[j] = x; }
+        g->n = 0; g->a = -1; g->b = 0;
+        for (int k = 0; k < 12; k++) mem_paint(g, k);
+        lv_label_set_text(g->msg, "Memory"); return;
+    }
+    if (g->seen[i]) return;
+    g->seen[i] = 1; mem_paint(g, i);
+    sound_play(SOUND_TICK);
+    if (g->a < 0) { g->a = i; return; }
+    g->b++;
+    if (g->face[g->a] == g->face[i]) {
+        g->seen[g->a] = g->seen[i] = 2; mem_paint(g, g->a); mem_paint(g, i); g->a = -1;
+        int done = 1; for (int k = 0; k < 12; k++) if (g->seen[k] != 2) done = 0;
+        sound_play(SOUND_CLICK);
+        if (done) { char s[64]; snprintf(s, sizeof s, "Gelukt in %d zetten! Tik voor een nieuw spel", g->b); lv_label_set_text(g->msg, s); g->n = -1; }
+    } else {
+        game_timer(g, mem_hide, 800, 1);
+    }
+}
+
+void extras_game(lv_obj_t *card, const char *kind, int w, int h, uint32_t accent, uint32_t text) {
+    if (nGAMES >= 8) return;
+    static int seeded;
+    if (!seeded) { srand(tick_ms()); seeded = 1; }
+    game_t *g = calloc(1, sizeof *g);
+    GAMES[nGAMES++] = g;
+    g->card = card; g->w = w; g->h = h; g->accent = accent; g->text = text; g->a = -1;
+    int m = imin(w, h);
+    if (!strcmp(kind, "dice")) {
+        g->kind = 1;
+        int s = m * 7 / 10, cell = s / 3, dot = imax(6, cell / 2 - 2);
+        lv_obj_t *face = shape(card, s, s, s / 6, 0xf4f4f5, 255);
+        lv_obj_center(face);
+        for (int i = 0; i < 9; i++) {
+            g->c[i] = shape(face, dot, dot, dot, 0x18181b, 255);
+            lv_obj_set_pos(g->c[i], (i % 3) * cell + (cell - dot) / 2 + (s - cell * 3) / 2, (i / 3) * cell + (cell - dot) / 2 + (s - cell * 3) / 2);
+        }
+        g->a = 1 + rnd(6);
+        dice_show(g, g->a);
+        lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(card, dice_click, LV_EVENT_CLICKED, g);
+    } else if (!strcmp(kind, "coin")) {
+        g->kind = 2;
+        int d = m * 7 / 10;
+        g->c[0] = shape(card, d, d, d, 0xeab308, 255);
+        lv_obj_center(g->c[0]);
+        lv_obj_set_style_border_width(g->c[0], 6, 0);
+        lv_obj_set_style_border_color(g->c[0], lv_color_hex(0xca8a04), 0);
+        g->msg = label(g->c[0], "KOP", d > 140 ? &lv_font_montserrat_28 : &lv_font_montserrat_20, 0x422006);
+        lv_obj_center(g->msg);
+        lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(card, coin_click, LV_EVENT_CLICKED, g);
+    } else if (!strcmp(kind, "reaction")) {
+        g->kind = 3;
+        g->msg = label(card, "", h > 150 ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0xffffff);
+        g->c[0] = label(card, "", &lv_font_montserrat_16, 0xe4e4e7);
+        react_paint(g, 0x1d4ed8, "Reactietest", "tik om te starten");
+        lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(card, react_click, LV_EVENT_CLICKED, g);
+    } else if (!strcmp(kind, "tictactoe")) {
+        g->kind = 4;
+        int cs = (imin(w, h - 24) - 16) / 3, ox = (w - cs * 3) / 2, oy = 8;
+        for (int i = 0; i < 9; i++) {
+            g->c[i] = lv_button_create(card);
+            lv_obj_set_style_border_width(g->c[i], 0, 0);
+            lv_obj_set_style_shadow_width(g->c[i], 0, 0);
+            lv_obj_set_style_radius(g->c[i], 10, 0);
+            lv_obj_set_style_bg_color(g->c[i], lv_color_hex(0x3f3f46), 0);
+            lv_obj_set_size(g->c[i], cs - 6, cs - 6);
+            lv_obj_set_pos(g->c[i], ox + (i % 3) * cs + 3, oy + (i / 3) * cs + 3);
+            lv_obj_t *l = label(g->c[i], "", cs > 70 ? &lv_font_montserrat_48 : &lv_font_montserrat_28, i % 2 ? accent : text);
+            lv_obj_center(l);
+            lv_obj_add_event_cb(g->c[i], ttt_click, LV_EVENT_CLICKED, g);
+        }
+        g->msg = label(card, "", &lv_font_montserrat_16, text);
+        lv_obj_add_flag(g->msg, LV_OBJ_FLAG_HIDDEN);
+    } else if (!strcmp(kind, "memory")) {
+        g->kind = 5;
+        int cw = (w - 16) / 4, ch = (h - 36) / 3;
+        for (int k = 0; k < 12; k++) g->face[k] = k / 2;
+        for (int k = 11; k > 0; k--) { int j = rnd(k + 1), x = g->face[k]; g->face[k] = g->face[j]; g->face[j] = x; }
+        for (int i = 0; i < 12; i++) {
+            g->c[i] = lv_button_create(card);
+            lv_obj_set_style_border_width(g->c[i], 0, 0);
+            lv_obj_set_style_shadow_width(g->c[i], 0, 0);
+            lv_obj_set_style_radius(g->c[i], 10, 0);
+            lv_obj_set_size(g->c[i], cw - 6, ch - 6);
+            lv_obj_set_pos(g->c[i], 8 + (i % 4) * cw + 3, 28 + (i / 4) * ch + 3);
+            lv_obj_t *l = label(g->c[i], "?", cw > 90 ? &lv_font_montserrat_28 : &lv_font_montserrat_20, 0xffffff);
+            lv_obj_center(l);
+            lv_obj_add_event_cb(g->c[i], mem_click, LV_EVENT_CLICKED, g);
+            mem_paint(g, i);
+        }
+        g->msg = label(card, "Memory", &lv_font_montserrat_16, text);
+        lv_obj_align(g->msg, LV_ALIGN_TOP_MID, 0, 6);
+    }
+}
+
+/* ------------------------------------------------------- PC screen mirror */
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+typedef struct {
+    lv_obj_t *card, *img, *info;
+    lv_image_dsc_t dsc;
+    uint8_t *buf[2];
+    int show, w, h, fps, mon, fd;
+    size_t have;
+    uint8_t hdr[4];
+    int hdrn;
+    uint32_t last_try, t0, frames;
+} mirror_t;
+static mirror_t *MR[2];
+static int nMR;
+
+static void mr_close(mirror_t *m) {
+    if (m->fd >= 0) close(m->fd);
+    m->fd = -1; m->have = 0; m->hdrn = 0;
+}
+
+static void mr_open(mirror_t *m) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    struct sockaddr_in a; memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET; a.sin_port = htons(getenv("TABDECK_MIRROR_PORT") ? atoi(getenv("TABDECK_MIRROR_PORT")) : 8790);
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return; }
+    char req[64];
+    int n = snprintf(req, sizeof req, "MIRROR %d %d %d %d\n", m->w, m->h, m->fps, m->mon);
+    if (send(fd, req, n, 0) != n) { close(fd); return; }
+    int big = 1 << 20;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    m->fd = fd; m->have = 0; m->hdrn = 0; m->t0 = tick_ms(); m->frames = 0;
+}
+
+static void mr_tick(mirror_t *m) {
+    size_t size = (size_t)m->w * m->h * 2;
+    if (!visible(m->card)) { if (m->fd >= 0) mr_close(m); return; }
+    if (m->fd < 0) {
+        if (tick_ms() - m->last_try < 1500) return;
+        m->last_try = tick_ms();
+        mr_open(m);
+        if (m->fd < 0) return;
+    }
+    int back = 1 - m->show;
+    for (int round = 0; round < 8; round++) {
+        ssize_t n;
+        if (m->hdrn < 4) {
+            n = recv(m->fd, m->hdr + m->hdrn, 4 - m->hdrn, 0);
+            if (n > 0) { m->hdrn += (int)n; if (m->hdrn == 4) { uint32_t len; memcpy(&len, m->hdr, 4); if (len != size) { mr_close(m); return; } } continue; }
+        } else {
+            n = recv(m->fd, m->buf[back] + m->have, size - m->have, 0);
+            if (n > 0) {
+                m->have += (size_t)n;
+                if (m->have == size) {                      /* whole frame: show it */
+                    m->show = back; back = 1 - back;
+                    m->have = 0; m->hdrn = 0; m->frames++;
+                    m->dsc.data = m->buf[m->show];
+                    lv_image_cache_drop(&m->dsc);
+                    lv_obj_invalidate(m->img);
+                    uint32_t dt = tick_ms() - m->t0;
+                    if (dt > 1500) { lv_label_set_text_fmt(m->info, "%u fps", (unsigned)(m->frames * 1000 / dt)); m->t0 = tick_ms(); m->frames = 0; }
+                }
+                continue;
+            }
+        }
+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) mr_close(m);
+        return;
+    }
+}
+
+void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) {
+    if (nMR >= 2 || w < 64 || h < 64) return;
+    mirror_t *m = calloc(1, sizeof *m);
+    MR[nMR++] = m;
+    m->card = card; m->fd = -1; m->w = w; m->h = h; m->mon = monitor < 1 ? 1 : monitor; m->fps = fps < 1 ? 15 : fps > 30 ? 30 : fps;
+    m->buf[0] = calloc(1, (size_t)w * h * 2); m->buf[1] = calloc(1, (size_t)w * h * 2);
+    m->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    m->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    m->dsc.header.w = w; m->dsc.header.h = h; m->dsc.header.stride = w * 2;
+    m->dsc.data_size = (uint32_t)w * h * 2;
+    m->dsc.data = m->buf[0];
+    lv_obj_set_style_pad_all(card, 0, 0);
+    lv_obj_set_style_clip_corner(card, true, 0);
+    m->img = lv_image_create(card);
+    lv_image_set_src(m->img, &m->dsc);
+    lv_obj_set_pos(m->img, 0, 0);
+    m->info = label(card, "tweede scherm wordt gestart...", &lv_font_montserrat_16, 0x9ca3af);
+    lv_obj_align(m->info, LV_ALIGN_TOP_RIGHT, -8, 6);
+}
+
+static void mirror_tick(void) { for (int i = 0; i < nMR; i++) mr_tick(MR[i]); }
+static void mirror_reset(void) {
+    for (int i = 0; i < nMR; i++) { mr_close(MR[i]); free(MR[i]->buf[0]); free(MR[i]->buf[1]); free(MR[i]); MR[i] = NULL; }
+    nMR = 0;
+}
+#else
+void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { (void)card; (void)w; (void)h; (void)monitor; (void)fps; }
+static void mirror_tick(void) {}
+static void mirror_reset(void) {}
+#endif
+
+/* ------------------------------------------------- Hakim (the living book) */
+
+typedef struct { lv_obj_t *root, *eyeL, *eyeR, *pupL, *pupR, *mouth, *footL, *footR, *zz; int s; } hak_t;
+
+static void hak_build(hak_t *h, lv_obj_t *parent, int s) {
+    h->s = s;
+    h->root = shape(parent, s, s * 14 / 10, 0, 0, 0);
+    lv_obj_set_style_bg_opa(h->root, 0, 0);
+    h->footL = shape(h->root, s * 22 / 100, s * 14 / 100, s / 14, 0x4a2410, 255);
+    h->footR = shape(h->root, s * 22 / 100, s * 14 / 100, s / 14, 0x4a2410, 255);
+    lv_obj_set_pos(h->footL, s * 14 / 100, s * 123 / 100);
+    lv_obj_set_pos(h->footR, s * 62 / 100, s * 123 / 100);
+    lv_obj_t *body = shape(h->root, s, s * 125 / 100, s / 12, 0x8b4a1f, 255);
+    lv_obj_t *spine = shape(body, s * 13 / 100, s * 125 / 100, s / 14, 0x5c2e12, 255);
+    lv_obj_t *pages = shape(body, s * 9 / 100, s * 105 / 100, s / 30, 0xfef3c7, 255);
+    lv_obj_t *plate = shape(body, s * 50 / 100, s * 9 / 100, s / 20, 0xfacc15, 255);
+    lv_obj_set_pos(spine, 0, 0);
+    lv_obj_set_pos(pages, s * 91 / 100, s * 10 / 100);
+    lv_obj_set_pos(plate, s * 27 / 100, s * 9 / 100);
+    int e = s * 24 / 100, p = s * 11 / 100;
+    h->eyeL = shape(body, e, e, e, 0xffffff, 255);
+    h->eyeR = shape(body, e, e, e, 0xffffff, 255);
+    lv_obj_set_pos(h->eyeL, s * 22 / 100, s * 32 / 100);
+    lv_obj_set_pos(h->eyeR, s * 54 / 100, s * 32 / 100);
+    h->pupL = shape(h->eyeL, p, p, p, 0x111111, 255);
+    h->pupR = shape(h->eyeR, p, p, p, 0x111111, 255);
+    lv_obj_center(h->pupL); lv_obj_center(h->pupR);
+    h->mouth = shape(body, s * 30 / 100, s * 7 / 100, s / 20, 0x2b1408, 255);
+    lv_obj_set_pos(h->mouth, s * 35 / 100, s * 78 / 100);
+    h->zz = label(h->root, "z", &lv_font_montserrat_20, 0xffffff);
+    lv_obj_set_pos(h->zz, s, 0);
+    lv_obj_add_flag(h->zz, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void hak_eyes(hak_t *h, int open) {                 /* 0 = closed */
+    int e = h->s * 24 / 100;
+    int eh = open ? e : imax(3, e / 8);
+    lv_obj_set_height(h->eyeL, eh); lv_obj_set_height(h->eyeR, eh);
+    if (open) { lv_obj_remove_flag(h->pupL, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(h->pupR, LV_OBJ_FLAG_HIDDEN); }
+    else { lv_obj_add_flag(h->pupL, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(h->pupR, LV_OBJ_FLAG_HIDDEN); }
+    lv_obj_set_y(h->eyeL, h->s * 32 / 100 + (e - eh) / 2); lv_obj_set_y(h->eyeR, h->s * 32 / 100 + (e - eh) / 2);
+}
+
+static hak_t HK;
+static int hk_on, hk_made, hk_page, SWd = 1280, SHd = 800;
+static int hk_size = 100, hk_walk = 1, hk_jump = 1, hk_sleep = 1, hk_react = 1, hk_free;
+static int hk_pages[8], hk_npages;
+static enum { H_IDLE, H_WALK, H_JUMP, H_SLEEP, H_WAVE } hk_mode;
+static int hk_x, hk_y, hk_dir = 1, hk_tx, hk_t, hk_next;
+static uint32_t hk_last, hk_blink;
+static lv_obj_t *hk_parent;
+
+static int hk_visible_here(void) {
+    if (!hk_on) return 0;
+    if (!hk_npages) return 1;
+    for (int i = 0; i < hk_npages; i++) if (hk_pages[i] == hk_page) return 1;
+    return 0;
+}
+static int hk_floor(void) { return hk_free ? SHd / 2 : SHd - HK.s * 14 / 10 - HK.s * 3 / 100 - 4; }
+
+static void hk_choose(void) {
+    int r = rnd(100);
+    hk_t = 0;
+    hk_next = 60 + rnd(150);
+    if (hk_sleep && r < 14) { hk_mode = H_SLEEP; hk_next = 200 + rnd(200); hak_eyes(&HK, 0); lv_obj_remove_flag(HK.zz, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_add_flag(HK.zz, LV_OBJ_FLAG_HIDDEN);
+    hak_eyes(&HK, 1);
+    if (hk_walk && r < 62) { hk_mode = H_WALK; hk_tx = rnd(SWd - HK.s); hk_next = 400; }
+    else if (hk_jump && r < 80) hk_mode = H_JUMP;
+    else if (r < 92) { hk_mode = H_WAVE; hk_next = 50; }
+    else hk_mode = H_IDLE;
+}
+
+static void hk_apply_config(void) {
+    if (!hk_made) return;
+    lv_obj_set_pos(HK.root, hk_x, hk_y);
+    if (hk_visible_here()) lv_obj_remove_flag(HK.root, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(HK.root, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void hk_click(lv_event_t *e) {
+    (void)e;
+    if (hk_mode == H_SLEEP) { hak_eyes(&HK, 1); lv_obj_add_flag(HK.zz, LV_OBJ_FLAG_HIDDEN); }
+    hk_mode = H_JUMP; hk_t = 0; hk_next = 40;
+    sound_play(SOUND_CLICK);
+}
+
+void extras_poke(void) {
+    if (!hk_on || !hk_react || !hk_made || !hk_visible_here() || hk_mode == H_SLEEP) return;
+    hk_mode = H_JUMP; hk_t = 0; hk_next = 40;
+}
+
+static void hk_tick(void) {
+    uint32_t now = tick_ms();
+    if (now - hk_last < 33) return;
+    hk_last = now;
+    if (!hk_visible_here()) return;
+    int fl = hk_floor();
+    hk_t++;
+    if (hk_t >= hk_next) hk_choose();
+    int dy = 0;
+    switch (hk_mode) {
+    case H_WALK: {
+        int sp = imax(2, HK.s / 25);
+        hk_dir = hk_tx > hk_x ? 1 : -1;
+        if (abs(hk_tx - hk_x) <= sp) { hk_mode = H_IDLE; hk_t = 0; hk_next = 30 + rnd(60); }
+        else hk_x += hk_dir * sp;
+        dy = ((hk_t / 3) % 2) ? -HK.s / 25 : 0;
+        lv_obj_set_y(HK.footL, HK.s * 123 / 100 + ((hk_t / 3) % 2 ? -HK.s / 12 : 0));
+        lv_obj_set_y(HK.footR, HK.s * 123 / 100 + ((hk_t / 3) % 2 ? 0 : -HK.s / 12));
+        if (hk_free && rnd(40) == 0) hk_y = imax(60, imin(SHd - HK.s * 2, hk_y + rnd(61) - 30));
+        break; }
+    case H_JUMP: {
+        int tt = hk_t * 33 / 10;                           /* 0..~300 */
+        int jump = HK.s * 8 / 10;
+        dy = -(jump * 4 * tt * (300 - tt)) / (300 * 300);
+        if (tt >= 300) { hk_mode = H_IDLE; hk_t = 0; hk_next = 30; dy = 0; }
+        lv_obj_set_height(HK.mouth, HK.s * 12 / 100);
+        break; }
+    case H_WAVE:
+        lv_obj_set_x(HK.pupL, (hk_t / 4) % 2 ? 2 : -2); lv_obj_set_x(HK.pupR, (hk_t / 4) % 2 ? 2 : -2);
+        dy = (hk_t / 5) % 2 ? -3 : 0;
+        break;
+    case H_SLEEP:
+        lv_obj_set_pos(HK.zz, HK.s + ((hk_t / 15) % 3) * 4, -((hk_t / 8) % 12));
+        break;
+    default:
+        break;
+    }
+    if (hk_mode != H_JUMP) lv_obj_set_height(HK.mouth, HK.s * 7 / 100);
+    if (hk_mode != H_WALK) { lv_obj_set_y(HK.footL, HK.s * 123 / 100); lv_obj_set_y(HK.footR, HK.s * 123 / 100); }
+    if (hk_mode != H_WAVE) { lv_obj_center(HK.pupL); lv_obj_center(HK.pupR); }
+    if (hk_mode != H_SLEEP && now - hk_blink > 3200) {
+        hk_blink = now + rnd(2500);
+        hak_eyes(&HK, 0);
+    } else if (hk_mode != H_SLEEP && now > hk_blink && now - hk_blink < 200 && lv_obj_get_height(HK.eyeL) < HK.s * 24 / 100) {
+        hak_eyes(&HK, 1);
+    }
+    if (hk_x < 0) hk_x = 0;
+    if (hk_x > SWd - HK.s) hk_x = SWd - HK.s;
+    hk_y = hk_free ? hk_y : fl;
+    lv_obj_set_pos(HK.root, hk_x, hk_y + dy);
+}
+
+/* ------------------------------------------------------------------- intro */
+
+static lv_obj_t *intro_ov, *intro_txt;
+static hak_t intro_h;
+static uint32_t intro_t0;
+static int intro_done, intro_on = 1;
+
+static void intro_click(lv_event_t *e) { (void)e; intro_t0 = tick_ms() - 4000; }
+
+static void intro_tick(void) {
+    uint32_t t = tick_ms() - intro_t0;
+    if (t > 3600) { lv_obj_delete(intro_ov); intro_ov = NULL; return; }
+    int base = SHd / 2 - intro_h.s * 7 / 10;
+    int rise = t < 700 ? (int)(700 - t) * SHd / 7 / 700 : 0;
+    lv_obj_set_pos(intro_h.root, SWd / 2 - intro_h.s / 2, base + rise - 40);
+    lv_obj_set_style_opa(intro_h.root, t < 500 ? (int)(t * 255 / 500) : 255, 0);
+    hak_eyes(&intro_h, t > 900 && !(t > 1500 && t < 1620));
+    lv_obj_set_height(intro_h.mouth, t > 1700 ? intro_h.s * 12 / 100 : intro_h.s * 7 / 100);
+    int up = t > 1900 ? imin(255, (int)(t - 1900) * 255 / 500) : 0;
+    lv_obj_set_style_opa(intro_txt, up, 0);
+    lv_obj_set_style_opa(intro_ov, t > 3200 ? imax(0, 255 - (int)(t - 3200) * 255 / 400) : 255, 0);
+}
+
+/* ------------------------------------------------------------------ shared */
+
+void extras_profile(cJSON *profile, int sw, int sh) {
+    SWd = sw; SHd = sh;
+    cJSON *h = cJSON_GetObjectItem(profile, "hakim");
+#define FLAG(k, d) (cJSON_IsFalse(cJSON_GetObjectItem(h, k)) ? 0 : cJSON_IsTrue(cJSON_GetObjectItem(h, k)) ? 1 : (d))
+    hk_on = cJSON_IsTrue(cJSON_GetObjectItem(h, "enabled"));
+    hk_walk = FLAG("walk", 1); hk_jump = FLAG("jump", 1); hk_sleep = FLAG("sleep", 1); hk_react = FLAG("react", 1);
+    hk_free = cJSON_IsString(cJSON_GetObjectItem(h, "where")) && !strcmp(cJSON_GetObjectItem(h, "where")->valuestring, "everywhere");
+#undef FLAG
+    cJSON *sz = cJSON_GetObjectItem(h, "size");
+    int size = cJSON_IsNumber(sz) ? sz->valueint : 100;
+    if (size < 40) size = 40;
+    if (size > 200) size = 200;
+    hk_npages = 0;
+    cJSON *pg, *list = cJSON_GetObjectItem(h, "pages");
+    cJSON_ArrayForEach(pg, list) if (cJSON_IsNumber(pg) && hk_npages < 8) hk_pages[hk_npages++] = pg->valueint;
+    if (hk_made && (size != hk_size)) { lv_obj_delete(HK.root); hk_made = 0; }
+    hk_size = size;
+    if (hk_on && !hk_made) {
+        hk_parent = lv_layer_top();
+        hak_build(&HK, hk_parent, imax(40, 70 * size / 100));
+        lv_obj_add_flag(HK.root, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(HK.root, hk_click, LV_EVENT_CLICKED, NULL);
+        hk_x = SWd / 3; hk_y = hk_floor(); hk_made = 1; hk_t = 0; hk_next = 30; hk_mode = H_IDLE;
+    }
+    hk_apply_config();
+    cJSON *in = cJSON_GetObjectItem(profile, "intro");
+    intro_on = !cJSON_IsFalse(cJSON_GetObjectItem(in, "enabled"));
+    if (intro_on && !intro_done) {
+        intro_done = 1;
+        intro_ov = shape(lv_layer_top(), SWd, SHd, 0, 0x0b0b0d, 255);
+        lv_obj_add_flag(intro_ov, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(intro_ov, intro_click, LV_EVENT_CLICKED, NULL);
+        hak_build(&intro_h, intro_ov, SHd * 28 / 100);
+        intro_txt = label(intro_ov, "HakimOS", &lv_font_montserrat_48, 0xfacc15);
+        lv_obj_align(intro_txt, LV_ALIGN_BOTTOM_MID, 0, -SHd / 9);
+        intro_t0 = tick_ms();
+    }
+}
+
+void extras_page(int page) { hk_page = page; hk_apply_config(); }
+
+void extras_reset(void) {
+    for (int i = 0; i < nGAMES; i++) { if (GAMES[i]->t) lv_timer_delete(GAMES[i]->t); free(GAMES[i]); GAMES[i] = NULL; }
+    nGAMES = 0;
+    for (int i = 0; i < nWX; i++) { free(WX[i]); WX[i] = NULL; }
+    nWX = 0;
+    mirror_reset();
+}
+
+void extras_tick(void) {
+    for (int i = 0; i < nWX; i++) if (visible(WX[i]->card)) wx_tick(WX[i]);
+    mirror_tick();
+    if (hk_made) hk_tick();
+    if (intro_ov) intro_tick();
+}

@@ -1,0 +1,9 @@
+{
+  "id": "second-monitor", "name": "Tweede scherm", "version": "1.0.0", "author": "HakimOS",
+  "description": "Toont een monitor van je pc live op de tablet (spiegelen). Het beeld loopt alleen zolang het tabblad open staat. Een echt uitgebreid bureaublad kan met een virtueel beeldscherm-stuurprogramma op de pc: zet die monitor hier op het juiste nummer.",
+  "compat": ">=0.3",
+  "widgets": [
+    { "id": "screen", "name": "Monitor 1", "type": "mirror", "state": "mirror", "monitor": 1, "fps": 15, "label": "Tweede scherm", "w": 8, "h": 8 },
+    { "id": "screen2", "name": "Monitor 2", "type": "mirror", "state": "mirror", "monitor": 2, "fps": 15, "label": "Tweede scherm", "w": 8, "h": 8 }
+  ]
+}

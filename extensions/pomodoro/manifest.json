@@ -1,0 +1,20 @@
+{
+  "id": "pomodoro", "name": "Pomodoro", "version": "1.0.0", "author": "HakimOS",
+  "description": "Focusblokken en pauzes met pieptoon en statistieken van vandaag.",
+  "compat": ">=0.2",
+  "settings": [ { "key": "work_min", "label": "Werkblok (minuten)", "default": 25 }, { "key": "break_min", "label": "Pauze (minuten)", "default": 5 } ],
+  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "pomodoro.ps1"] },
+  "commands": [
+    { "id": "toggle", "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ctl.ps1", "toggle"] } },
+    { "id": "reset",  "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ctl.ps1", "reset"] } },
+    { "id": "skip",   "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ctl.ps1", "skip"] } }
+  ],
+  "widgets": [
+    { "id": "timer", "name": "Timer", "type": "gauge", "state": "pomodoro.progress", "label": "Focus", "unit": "%", "w": 3, "h": 3 },
+    { "id": "time", "name": "Tijd en stand", "type": "text", "state": "pomodoro.display", "label": "Pomodoro", "w": 3, "h": 2 },
+    { "id": "stats", "name": "Blokken vandaag", "type": "text", "state": "pomodoro.sessions", "label": "Blokken vandaag", "w": 2, "h": 2 },
+    { "id": "toggle", "name": "Start / pauze", "type": "button", "action": "ext:pomodoro:toggle", "icon": "play", "label": "Start / pauze", "w": 1, "h": 1 },
+    { "id": "skip", "name": "Volgende", "type": "button", "action": "ext:pomodoro:skip", "icon": "next", "label": "Volgende", "w": 1, "h": 1 },
+    { "id": "reset", "name": "Stoppen", "type": "button", "action": "ext:pomodoro:reset", "icon": "stop", "label": "Stoppen", "w": 1, "h": 1 }
+  ]
+}

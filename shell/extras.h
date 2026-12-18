@@ -1,0 +1,14 @@
+#pragma once
+#include "lvgl.h"
+#include "cJSON.h"
+
+/* Widgets that live entirely on the tablet: animated weather, small games, the Hakim mascot and the intro. */
+void extras_reset(void);                                   /* before the UI is rebuilt */
+void extras_weather(lv_obj_t *card, int w, int h, const char *state_prefix);
+void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps);   /* PC screen on the tablet */
+void extras_values(cJSON *values);                         /* new data from the PC */
+void extras_game(lv_obj_t *card, const char *game, int w, int h, uint32_t accent, uint32_t text);
+void extras_profile(cJSON *profile, int sw, int sh);       /* hakim + intro settings */
+void extras_page(int page);                                /* page changed */
+void extras_poke(void);                                    /* the user pressed something */
+void extras_tick(void);                                    /* once per frame */

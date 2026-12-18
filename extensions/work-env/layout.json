@@ -1,0 +1,9 @@
+{
+  "werk": [
+    { "exe": "notepad.exe", "monitor": 1, "left": 0, "top": 0, "width": 0.5, "height": 1 },
+    { "exe": "calc.exe", "monitor": 1, "left": 0.5, "top": 0, "width": 0.5, "height": 0.5 }
+  ],
+  "game": [
+    { "exe": "C:\\Program Files (x86)\\Steam\\steam.exe", "monitor": 1, "maximize": true }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "game-launcher", "name": "Willekeurig spel", "version": "1.0.0", "author": "HakimOS",
+  "description": "Kiest een willekeurig geïnstalleerd spel uit Steam of Epic Games en start het.",
+  "compat": ">=0.2",
+  "settings": [ { "key": "source", "label": "Welke winkel (all, steam of epic)", "default": "all" } ],
+  "commands": [ { "id": "random", "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "random.ps1"] } } ],
+  "widgets": [ { "id": "random", "name": "Willekeurig spel starten", "type": "button", "action": "ext:game-launcher:random", "icon": "play", "label": "Willekeurig spel", "w": 2, "h": 2 } ]
+}

@@ -5,3 +5,8 @@ __pycache__/
 *.img
 *.tar
 studio-token
+
+# written by extensions while they run
+extensions/*/settings.json
+extensions/*/state.json
+extensions/*/stats.json

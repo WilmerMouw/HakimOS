@@ -1,0 +1,11 @@
+{
+  "id": "calendar", "name": "Agenda", "version": "1.0.0", "author": "HakimOS",
+  "description": "Komende afspraken uit elke agenda met een ICS-link: Apple (iCloud, 'openbare agenda'), Samsung/Google ('geheime adres in iCal-indeling').",
+  "compat": ">=0.2",
+  "settings": [ { "key": "ics_url", "label": "ICS-link (https://... of webcal://...)", "default": "" } ],
+  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "calendar.ps1"] },
+  "widgets": [
+    { "id": "next", "name": "Volgende afspraak", "type": "text", "state": "calendar.next", "label": "Volgende afspraak", "w": 4, "h": 2 },
+    { "id": "upcoming", "name": "Komende afspraken", "type": "text", "state": "calendar.upcoming", "label": "Agenda", "w": 6, "h": 3 }
+  ]
+}

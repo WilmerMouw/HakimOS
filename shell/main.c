@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "ws.h"
 #include "sound.h"
+#include "extras.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,7 @@ typedef struct {
 static widget_t W[MAX_W]; static int nW;
 static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status;
 static int nP, page, SW = 1280, SH = 800;
+static uint32_t page_bg[MAX_P];
 static cJSON *values;
 
 /* Theme colours; replaced by the profile's "theme" on every rebuild. */
@@ -109,6 +111,7 @@ static void on_event(lv_event_t *e) {
 }
 
 static void on_feel(lv_event_t *e) {
+    extras_poke();
     widget_t *w = lv_event_get_user_data(e);
     if (!strcmp(w->type, "button")) { sound_play(SOUND_CLICK); return; }
     int v = !strcmp(w->type, "slider") ? lv_slider_get_value(w->obj) : lv_arc_get_value(w->obj);
@@ -119,6 +122,8 @@ static void on_feel(lv_event_t *e) {
 static void show_page(int p) {
     if (p < 0 || p >= nP) p = 0;
     page = p;
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(page_bg[p]), 0);
+    extras_page(p);
     for (int i = 0; i < nP; i++) {
         if (i == p) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
@@ -128,6 +133,7 @@ static void show_page(int p) {
 static void on_tab(lv_event_t *e) { sound_play(SOUND_TAB); show_page((int)(intptr_t)lv_event_get_user_data(e)); }
 
 static void refresh(void) {
+    extras_values(values);
     for (int i = 0; i < nW; i++) {
         widget_t *w = &W[i];
         if (w->label_state[0]) {
@@ -260,6 +266,27 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     w->value = text(card, "", &lv_font_montserrat_48, COL_TEXT);
     if (!show_value) lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
 
+    if (!strcmp(w->type, "weather")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_weather(card, iw, ih, w->state);
+        return;
+    }
+    if (!strcmp(w->type, "mirror")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_mirror(card, iw, ih, num(it, "monitor", 1), num(it, "fps", 15));
+        return;
+    }
+    if (!strcmp(w->type, "game")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_game(card, str(it, "game"), iw, ih, accent, COL_TEXT);
+        return;
+    }
     int icon_h = 0;
     int room = ih - (show_label ? lh + 12 : 0) - 16;
     if (room > iw - 16) room = iw - 16;
@@ -381,6 +408,7 @@ static int osd_unsent;
 #endif
 static void build_ui(cJSON *profile) {
     lv_obj_t *scr = lv_screen_active();
+    extras_reset();
     lv_obj_clean(scr);
     nW = nP = 0; status = NULL;
     cJSON *snd = cJSON_GetObjectItem(profile, "sounds");
@@ -422,14 +450,23 @@ static void build_ui(cJSON *profile) {
         lv_obj_set_pos(pages[i], gap / 2, bar);
         lv_obj_set_size(pages[i], SW - gap, SH - bar - gap / 2);
         cJSON *grid = cJSON_GetObjectItem(p, "grid"), *it;
+        cJSON *pt = cJSON_GetObjectItem(p, "theme");
+        uint32_t s_card = COL_CARD, s_text = COL_TEXT, s_acc = COL_ACCENT, s_dim = COL_DIM;
+        page_bg[i] = color(pt, "bg", COL_BG);
+        if (pt) {
+            COL_CARD = color(pt, "card", COL_CARD); COL_TEXT = color(pt, "text", COL_TEXT);
+            COL_ACCENT = color(pt, "accent", COL_ACCENT); COL_DIM = mix(COL_TEXT, COL_CARD, 58);
+        }
         int cols = num(grid, "cols", 12), rows = num(grid, "rows", 8);
         if (cols < 1) cols = 1;
         if (rows < 1) rows = 1;
         cJSON_ArrayForEach(it, cJSON_GetObjectItem(p, "widgets"))
             add_widget(pages[i], it, cols, rows, SW - gap, SH - bar - gap / 2, gap);
+        COL_CARD = s_card; COL_TEXT = s_text; COL_ACCENT = s_acc; COL_DIM = s_dim;
     }
     status = text(scr, "", &lv_font_montserrat_20, COL_DIM);
     lv_obj_align(status, LV_ALIGN_TOP_RIGHT, -gap * 2, gap + 14);
+    extras_profile(profile, SW, SH);
     if (nP) show_page(page);
     refresh();
 }
@@ -519,6 +556,15 @@ static void volume_keys(void) {
 }
 #endif
 
+/* Tells the PC which tablet this is; the PC remembers it and restores the layout. */
+static void send_hello(void) {
+    char id[48] = "unknown", msg[160];
+    FILE *f = fopen("/sys/class/android_usb/android0/iSerial", "r");
+    if (f) { if (fgets(id, sizeof id, f)) id[strcspn(id, "\r\n")] = 0; fclose(f); }
+    snprintf(msg, sizeof msg, "{\"type\":\"hello\",\"id\":\"%s\",\"name\":\"Samsung tablet\"}", id);
+    ws_send(msg);
+}
+
 static void pump(int ms) {
     uint32_t t0 = lv_tick_get();
     static uint32_t last_try;
@@ -540,6 +586,9 @@ static void pump(int ms) {
                 cJSON *lv = cJSON_GetObjectItem(m, "values");
                 for (int i = 0; i < nW; i++)
                     if (W[i].meter) W[i].target = num(lv, W[i].state, 0);
+            } else if (m && !strcmp(str(m, "type"), "page")) {
+                int i = num(m, "index", -1);
+                if (i >= 0 && i < nP) show_page(i);
             } else if (m && !strcmp(str(m, "type"), "state")) {
                 cJSON_Delete(values);
                 values = cJSON_DetachItemFromObject(m, "values");
@@ -549,12 +598,14 @@ static void pump(int ms) {
         }
         if (status && shown != ws_connected()) {
             shown = ws_connected();
+            if (shown) send_hello();
             lv_label_set_text(status, shown ? "verbonden" : "geen verbinding");
         }
 #ifdef __linux__
         volume_keys();
 #endif
         animate_meters();
+        extras_tick();
         lv_timer_handler();
         sleep_ms(5);
     } while ((int)lv_tick_elaps(t0) < ms);

@@ -1,0 +1,10 @@
+{
+  "id": "work-env", "name": "Werkomgeving", "version": "1.0.0", "author": "HakimOS",
+  "description": "Start je apps en zet de vensters op de juiste monitor en plek. Pas layout.json aan in de extensiemap.",
+  "compat": ">=0.2",
+  "commands": [ { "id": "start", "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "workenv.ps1", "{arg}"] } } ],
+  "widgets": [
+    { "id": "work", "name": "Werkomgeving starten", "type": "button", "action": "ext:work-env:start:werk", "icon": "home", "label": "Werk", "w": 2, "h": 2 },
+    { "id": "game", "name": "Game-omgeving starten", "type": "button", "action": "ext:work-env:start:game", "icon": "play", "label": "Game", "w": 2, "h": 2 }
+  ]
+}

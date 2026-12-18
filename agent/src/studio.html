@@ -50,12 +50,19 @@
   <label>Naam<input id="pageTitle"></label>
   <label>Kolommen<input id="cols" type="number" min="1" max="24"></label>
   <label>Rijen<input id="rows" type="number" min="1" max="16"></label>
+  <label>Open automatisch bij programma<input id="pageApp" placeholder="bijvoorbeeld code.exe"></label>
   <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
+  <div class="row"><button id="pageExport">Exporteren</button><button id="pageImport">Importeren</button></div>
+  <input id="pageImportFile" type="file" accept=".json" style="display:none">
   <button id="delPage" class="danger">Tabblad verwijderen</button>
+  <h2>Gekoppelde tablets</h2>
+  <div id="devList"></div>
   <h2>Extensies</h2>
   <div id="extList"></div>
   <input id="extFile" type="file" accept=".zip">
   <div class="hint">Een extensie is een zipbestand. Hij draait programma's op je pc, dus installeer alleen van iemand die je vertrouwt.</div>
+  <h2>Hakim</h2>
+  <div id="hakimBox"></div>
   <h2>Thema</h2>
   <div class="themes" id="themes"></div>
   <div id="themeFields" style="display:contents"></div>
@@ -72,6 +79,10 @@
 <aside id="right">
   <h2>Toevoegen</h2>
   <div class="row"><button data-add="button">Knop</button><button data-add="slider">Slider</button><button data-add="knob">Draaiknop</button></div>
+  <h2>Spelletjes</h2>
+  <div class="row"><button data-game="dice">Dobbelsteen</button><button data-game="coin">Munt</button></div>
+  <div class="row"><button data-game="reaction">Reactie</button><button data-game="tictactoe">Boter-kaas-eieren</button></div>
+  <div class="row"><button data-game="memory">Memory</button></div>
   <div id="extAdd" style="display:contents"></div>
   <div id="inspector" style="display:contents"></div>
   <h2>&nbsp;</h2>
@@ -97,7 +108,32 @@ const THEMES = {
   "Rood":     { bg:"#120808", card:"#241011", accent:"#ef4444", text:"#fef2f2" },
   "Licht":    { bg:"#e4e4e7", card:"#ffffff", accent:"#2563eb", text:"#18181b" },
 };
-const theme = () => ({ ...THEMES.Donker, radius:18, gap:12, ...profile.theme });
+const themeG = () => ({ ...THEMES.Donker, radius:18, gap:12, ...profile.theme });
+const theme = () => ({ ...themeG(), ...(cur().theme || {}) });
+const GAMES = { dice:["🎲","Dobbelsteen"], coin:["🪙","Munt"], reaction:["⚡","Reactie"], tictactoe:["❌","Boter-kaas-eieren"], memory:["🧠","Memory"] };
+function addGame(game) {
+  const g = cur().grid;
+  for (const [ww, hh] of [[3,3],[2,2]])
+    for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+      if (free(null, x, y, ww, hh)) { edit(() => { cur().widgets.push({ type:"game", game, label:GAMES[game][1], x, y, w:ww, h:hh }); sel = cur().widgets.at(-1); }); return; }
+  status("Geen plek meer op dit tabblad.", true);
+}
+document.querySelectorAll("[data-game]").forEach(b => b.onclick = () => addGame(b.dataset.game));
+function renderHakim() {
+  const h = { enabled:false, size:100, walk:true, jump:true, sleep:true, react:true, where:"bottom", pages:[], ...profile.hakim };
+  const set = (k, v) => edit(() => profile.hakim = { ...h, [k]: v });
+  const box = $("#hakimBox"); box.replaceChildren();
+  box.append(checkbox("Hakim laten rondlopen", h.enabled, v => set("enabled", v)));
+  if (h.enabled) {
+    box.append(range("Grootte", h.size, 40, 200, 10, v => set("size", v)));
+    box.append(field("Waar", select([["bottom","Onderlangs het scherm"],["everywhere","Overal"]], h.where, v => set("where", v))));
+    box.append(checkbox("Loopt rond", h.walk, v => set("walk", v)), checkbox("Springt", h.jump, v => set("jump", v)), checkbox("Slaapt soms", h.sleep, v => set("sleep", v)), checkbox("Reageert op knoppen", h.react, v => set("react", v)));
+    const pg = el("div", { className:"hint", textContent:"Alleen op deze tabbladen (niets gekozen = overal):" });
+    box.append(pg);
+    profile.pages.forEach((p, i) => box.append(checkbox(p.title, h.pages.includes(i), v => set("pages", v ? [...h.pages, i] : h.pages.filter(x => x !== i)))));
+  }
+  box.append(checkbox("Intro bij het opstarten", profile.intro?.enabled !== false, v => edit(() => profile.intro = { enabled:v })));
+}
 const pics = {};
 function picture(id, img) {
   pics[id] ??= fetch("/api/icon/" + id, { headers:{ "X-Token":token } }).then(r => r.ok ? r.blob() : Promise.reject()).then(b => URL.createObjectURL(b));
@@ -184,7 +220,33 @@ async function loadExt() {
       if (!confirm(`“${m.name}” verwijderen? Widgets ervan op je tabbladen blijven staan maar werken niet meer.`)) return;
       await api("/api/ext/" + m.id, { method:"DELETE" }); loadExt();
     };
-    return el("div", { className:"hint" }, el("b", { textContent:m.name + " " + m.version }), el("br"), m.description || "", el("br"), x);
+    const box = el("div", { className:"hint" }, el("b", { textContent:m.name + " " + m.version }), el("br"), m.description || "", el("br"));
+    if ((m.settings || []).length) {
+      api(`/api/ext/${m.id}/settings`).then(r => r.json()).then(cur => {
+        for (const s of m.settings) {
+          const i = el("input", { value:cur[s.key] ?? "", placeholder:s.label });
+          i.onchange = async () => {
+            cur[s.key] = typeof s.default === "number" ? +i.value : i.value;
+            const r = await api(`/api/ext/${m.id}/settings`, { method:"PUT", body:JSON.stringify(cur) });
+            status(r.ok ? "Instelling opgeslagen." : "Lukt niet: " + await r.text(), !r.ok);
+          };
+          box.append(field(s.label, i));
+        }
+      });
+    }
+    for (const folder of m.uploads || []) {
+      const f = el("input", { type:"file", multiple:true, accept:".wav,.png,.json,.txt" });
+      f.onchange = async () => {
+        for (const file of f.files) {
+          const r = await api(`/api/ext/${m.id}/file/${folder}/${encodeURIComponent(file.name).replace(/%20/g, " ")}`, { method:"PUT", body:file });
+          if (!r.ok) { status(file.name + ": " + await r.text(), true); return; }
+        }
+        status("Bestanden toegevoegd aan " + folder + "."); f.value = ""; loadExt();
+      };
+      box.append(field("Bestanden toevoegen (" + folder + ")", f));
+    }
+    box.append(x);
+    return box;
   }));
   $("#extAdd").replaceChildren(...EXT.flatMap(m => (m.widgets || []).map(d => {
     const b = el("button", { textContent:m.name + ": " + d.name });
@@ -192,12 +254,29 @@ async function loadExt() {
     return b;
   })));
 }
+async function addExpanded(m, d) {
+  const r = await api(`/api/ext/${m.id}/list/${d.expand.dir}`);
+  const files = (r.ok ? await r.json() : []).filter(f => d.expand.types.some(t => f.toLowerCase().endsWith(t)));
+  if (!files.length) return status("Geen bestanden gevonden. Voeg ze toe bij de extensie hierboven.", true);
+  const g = cur().grid; let added = 0;
+  edit(() => {
+    for (const f of files) {
+      const label = f.replace(/\.[^.]+$/, "");
+      let spot = null;
+      for (let y = 0; y < g.rows && !spot; y++) for (let x = 0; x < g.cols && !spot; x++) if (free(null, x, y, 1, 1)) spot = [x, y];
+      if (!spot) break;
+      cur().widgets.push({ type:"button", ext:m.id, label, icon:d.icon, action:`ext:${m.id}:${d.command}:${f}`, x:spot[0], y:spot[1], w:1, h:1 }); added++;
+    }
+  });
+  status(added < files.length ? `${added} van ${files.length} toegevoegd: tabblad is vol.` : `${added} knoppen toegevoegd.`);
+}
 function addExt(m, d) {
+  if (d.expand) return addExpanded(m, d);
   const g = cur().grid;
   for (const [ww, hh] of [[d.w || 2, d.h || 2], [1, 1]])
     for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
       if (free(null, x, y, ww, hh)) {
-        const w = { type:d.type, ext:m.id, label:d.label || d.name, state:d.state, unit:d.unit, max:d.max, action:d.action, icon:d.icon, x, y, w:ww, h:hh };
+        const w = { type:d.type, ext:m.id, label:d.label || d.name, state:d.state, unit:d.unit, max:d.max, monitor:d.monitor, fps:d.fps, action:d.action, icon:d.icon, x, y, w:ww, h:hh };
         edit(() => { cur().widgets.push(JSON.parse(JSON.stringify(w))); sel = cur().widgets.at(-1); });
         return;
       }
@@ -210,6 +289,44 @@ $("#extFile").onchange = async e => {
   status(r.ok ? "Extensie geïnstalleerd." : "Lukt niet: " + await r.text(), !r.ok);
   loadExt();
 };
+async function loadDevices() {
+  const r = await api("/api/devices"), list = r.ok ? await r.json() : [];
+  $("#devList").replaceChildren(...(list.length ? list : [{ id:"", name:"Nog geen tablet gekoppeld" }]).map(d => {
+    const row = el("div", { className:"hint" }, el("b", { textContent:d.name }), d.id ? " (" + d.id.slice(0, 8) + ") " : "");
+    if (d.id) {
+      const x = el("button", { textContent:"Vergeten" });
+      x.onclick = async () => { if (confirm("Deze tablet vergeten? Bij de volgende verbinding telt hij als nieuw.")) { await api("/api/devices/" + d.id, { method:"DELETE" }); loadDevices(); } };
+      row.append(x);
+    }
+    return row;
+  }));
+}
+async function exportTab() {
+  const pg = JSON.parse(JSON.stringify(cur())), images = {};
+  for (const id of new Set(pg.widgets.map(w => w.image).filter(Boolean))) {
+    const r = await api("/api/icon/" + id);
+    if (r.ok) { let s = ""; new Uint8Array(await r.arrayBuffer()).forEach(c => s += String.fromCharCode(c)); images[id] = btoa(s); }
+  }
+  const data = { hakimos:1, tab:pg, images, needs:[...new Set(pg.widgets.map(w => w.ext).filter(Boolean))] };
+  const a = el("a", { href:URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type:"application/json" })), download:(pg.title || "tabblad") + ".hakimos.json" });
+  a.click();
+  status("Tabblad geëxporteerd.");
+}
+async function importTab(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.hakimos !== 1 || !d.tab || !Array.isArray(d.tab.widgets)) throw new Error("dit is geen HakimOS-tabblad");
+    if (profile.pages.length >= 8) throw new Error("maximaal 8 tabbladen");
+    for (const b64 of Object.values(d.images || {})) {
+      const bin = atob(b64), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      await api("/api/icon", { method:"POST", body:u });
+    }
+    const missing = (d.needs || []).filter(n => !EXT.some(e => e.id === n));
+    edit(() => { profile.pages.push(d.tab); page = profile.pages.length - 1; sel = null; });
+    status(missing.length ? "Tabblad geïmporteerd. Installeer nog de extensie(s): " + missing.join(", ") : "Tabblad geïmporteerd.", !!missing.length);
+  } catch (e) { status("Importeren lukt niet: " + e.message, true); }
+}
 function renderScreen() {
   const s = $("#screen"), g = cur().grid, t = theme(), k = s.clientWidth / 1280;
   s.style.setProperty("--t-bg", t.bg); s.style.setProperty("--t-text", t.text);
@@ -224,7 +341,10 @@ function renderScreen() {
     else if (w.icon) { icon = el("i", { textContent: ICONS[w.icon] || "" }); icon.style.fontSize = size * .8 + "px"; }
     if (icon) inner.append(icon);
     if (!w.hideLabel) { const b = el("b", { textContent: name || "" }); b.style.fontSize = ({ s:16, l:28 }[w.textSize] || 20) * k + "px"; inner.append(b); }
-    if (!btn) {
+    if (w.type === "game" || w.type === "weather" || w.type === "mirror") {
+      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : "Weer" }));
+      inner.firstChild.style.fontSize = 40 * k + "px";
+    } else if (!btn) {
       const accent = w.color || t.accent, shape = el("span", { className: w.type === "knob" ? "ring" : "bar" });
       if (w.type === "knob") { shape.style.borderColor = accent; shape.style.borderBottomColor = accent + "30"; }
       else shape.style.background = `linear-gradient(${accent}40 30%, ${accent} 30%)`;
@@ -325,7 +445,7 @@ function appearance(box, w) {
   box.append(all);
 }
 function renderTheme() {
-  const t = theme();
+  const t = themeG();
   $("#themes").replaceChildren(...Object.entries(THEMES).map(([name, c]) => {
     const b = el("button", { textContent:name });
     Object.assign(b.style, { background:c.card, color:c.text, borderColor:c.accent });
@@ -340,6 +460,14 @@ function renderTheme() {
     f.append(field(text, i));
   }
   f.append(range("Ronde hoeken", t.radius, 0, 48, 2, v => set("radius", v)));
+  const pt = cur().theme, pbtn = el("button", { textContent: pt ? "Dit tabblad: eigen stijl weghalen" : "Dit tabblad een eigen stijl geven" });
+  pbtn.onclick = () => edit(() => { if (cur().theme) delete cur().theme; else cur().theme = { bg:t.bg, card:t.card, accent:t.accent, text:t.text }; });
+  f.append(pbtn);
+  if (pt) for (const [k, text] of [["bg","Tabblad: achtergrond"],["card","Tabblad: knoppen"],["accent","Tabblad: accent"],["text","Tabblad: tekst"]]) {
+    const i = el("input", { type:"color", value:pt[k] });
+    i.onchange = () => edit(() => cur().theme[k] = i.value);
+    f.append(field(text, i));
+  }
   f.append(range("Ruimte tussen knoppen", t.gap, 0, 40, 2, v => set("gap", v)));
 }
 function setAction(w, action) {
@@ -352,13 +480,20 @@ function renderInspector() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
   if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
-  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst" }[w.type] }));
+  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm" }[w.type] }));
   if (!w.label_state) {
     const t = el("input", { value: w.label || "" });
     t.onchange = () => edit(() => w.label = t.value);
     box.append(field("Tekst", t));
   }
-  if (w.ext) {
+  if (w.type === "mirror") {
+    const mon = el("input", { type:"number", min:1, max:8, value:w.monitor || 1 });
+    mon.onchange = () => edit(() => w.monitor = Math.max(1, Math.min(8, +mon.value || 1)));
+    box.append(field("Welke monitor van je pc", mon), range("Beelden per seconde", w.fps || 15, 5, 30, 1, v => w.fps = v));
+    box.append(el("div", { className:"hint", textContent:"Het beeld wordt alleen verstuurd zolang dit tabblad open staat. Maak het widget niet groter dan nodig: groter = trager." }));
+  } else if (w.type === "game") {
+    box.append(el("div", { className:"hint", textContent:"Spelletje op de tablet. Tik erop om te spelen." }));
+  } else if (w.ext) {
     box.append(el("div", { className:"hint", textContent:"Komt van de extensie “" + w.ext + "”." }));
   } else if (w.type !== "button") {
     box.append(field("Regelt", select(SLIDES.map(s => [s[1], s[0]]), w.action, v => edit(() => {
@@ -405,7 +540,7 @@ function renderInspector() {
 
 function sounds() { return { enabled:true, volume:50, ...profile.sounds }; }
 function render() {
-  renderTheme();
+  renderTheme(); renderHakim();
   const snd = sounds();
   $("#soundOn").textContent = snd.enabled ? "Aan" : "Uit";
   $("#soundOn").classList.toggle("on", snd.enabled);
@@ -415,6 +550,7 @@ function render() {
     b.onclick = () => { page = i; sel = null; render(); };
     return b;
   }));
+  $("#pageApp").value = cur().app || "";
   $("#pageTitle").value = cur().title; $("#cols").value = cur().grid.cols; $("#rows").value = cur().grid.rows;
   renderScreen(); renderInspector();
 }
@@ -441,6 +577,10 @@ function move(d) {
 }
 $("#soundOn").onclick = () => edit(() => profile.sounds = { ...sounds(), enabled: !sounds().enabled });
 $("#soundVol").onchange = e => edit(() => profile.sounds = { ...sounds(), volume: +e.target.value });
+$("#pageApp").onchange = e => edit(() => { const v = e.target.value.trim(); if (v) cur().app = v; else delete cur().app; });
+$("#pageExport").onclick = exportTab;
+$("#pageImport").onclick = () => $("#pageImportFile").click();
+$("#pageImportFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importTab(f); };
 $("#pageUp").onclick = () => move(-1); $("#pageDown").onclick = () => move(1);
 $("#pageTitle").onchange = e => edit(() => cur().title = e.target.value);
 for (const [id, max] of [["cols", 24], ["rows", 16]]) $("#" + id).onchange = e => {
@@ -461,7 +601,7 @@ addEventListener("focus", async () => {
   try {
     const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
     if (!r.ok) throw new Error(await r.text());
-    profile = await r.json(); saved = JSON.stringify(profile); render(); loadExt(); status("Alles wat je verandert staat meteen op je tablet.");
+    profile = await r.json(); saved = JSON.stringify(profile); render(); loadExt(); loadDevices(); status("Alles wat je verandert staat meteen op je tablet.");
   } catch (e) { status(e.message, true); }
 })();
 </script>

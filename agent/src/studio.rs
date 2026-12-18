@@ -39,6 +39,9 @@ fn validate(p: &Value) -> Result<(), String> {
     }
     let mut n = 0;
     for page in pages {
+        if page["app"].as_str().is_some_and(|a| a.len() > 60) {
+            return Err("programmanaam is te lang".into());
+        }
         for w in page["widgets"].as_array().ok_or("widgets ontbreekt")? {
             n += 1;
             match w["type"].as_str() {
@@ -47,7 +50,13 @@ fn validate(p: &Value) -> Result<(), String> {
                         return Err("actie ontbreekt of is te lang".into());
                     }
                 }
-                Some("gauge" | "text") => {
+                Some("game") => {
+                    if !matches!(w["game"].as_str(), Some("dice" | "coin" | "reaction" | "tictactoe" | "memory")) {
+                        return Err("onbekend spelletje".into());
+                    }
+                }
+                Some("mirror") => {}
+                Some("gauge" | "text" | "weather") => {
                     if w["state"].as_str().map(|a| a.is_empty() || a.len() >= 64).unwrap_or(true) {
                         return Err("state ontbreekt of is te lang".into());
                     }
@@ -130,6 +139,40 @@ pub fn serve() {
                     Ok(id) => text(200, &id),
                     Err(e) => text(400, &e),
                 },
+                (Method::Get, "/api/devices") => (200, "application/json", serde_json::to_vec(&crate::device_list()).unwrap()),
+                (Method::Delete, u) if u.starts_with("/api/devices/") => match crate::forget_device(&u[13..]) {
+                    Ok(()) => text(200, "ok"),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Get, u) if u.starts_with("/api/ext/") && u.ends_with("/settings") => {
+                    let id = &u[9..u.len() - 9];
+                    (200, "application/json", serde_json::to_vec(&crate::ext::settings(id)).unwrap())
+                }
+                (Method::Put, u) if u.starts_with("/api/ext/") && u.ends_with("/settings") => {
+                    let id = u[9..u.len() - 9].to_string();
+                    match body_of(&mut req, 10_000).and_then(|b| crate::ext::save_settings(&id, &String::from_utf8_lossy(&b))) {
+                        Ok(()) => text(200, "ok"),
+                        Err(e) => text(400, &e),
+                    }
+                }
+                (Method::Get, u) if u.starts_with("/api/ext/") && u.contains("/list/") => {
+                    let rest = u[9..].to_string();
+                    let (id, folder) = rest.split_once("/list/").unwrap();
+                    match crate::ext::list_files(id, folder) {
+                        Ok(v) => (200, "application/json", serde_json::to_vec(&v).unwrap()),
+                        Err(e) => text(400, &e),
+                    }
+                }
+                (Method::Put, u) if u.starts_with("/api/ext/") && u.contains("/file/") => {
+                    let rest = u[9..].to_string();
+                    let (id, tail) = rest.split_once("/file/").unwrap();
+                    let (folder, name) = tail.split_once('/').unwrap_or(("", ""));
+                    let name = name.replace("%20", " ");
+                    match body_of(&mut req, 8_000_000).and_then(|b| crate::ext::save_file(id, folder, &name, &b)) {
+                        Ok(()) => text(200, "ok"),
+                        Err(e) => text(400, &e),
+                    }
+                }
                 (Method::Get, "/api/ext") => (200, "application/json", serde_json::to_vec(&crate::ext::list()).unwrap()),
                 (Method::Post, "/api/ext") => match body_of(&mut req, 20_000_000).and_then(|b| crate::ext::install(&b)) {
                     Ok(id) => text(200, &id),

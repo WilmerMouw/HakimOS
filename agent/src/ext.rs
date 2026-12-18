@@ -39,11 +39,107 @@ pub fn list() -> Vec<Value> {
     out
 }
 
-/// "ext:<id>:<command>" -> the action that command stands for.
-pub fn command(action: &str) -> Option<String> {
-    let (id, cmd) = action.strip_prefix("ext:")?.split_once(':')?;
-    let found = manifest(id)?["commands"].as_array()?.iter().find(|c| c["id"].as_str() == Some(cmd))?["action"].as_str()?.to_string();
-    (!found.starts_with("ext:")).then_some(found)
+/// Settings the user chose in Studio, on top of the defaults from the manifest.
+pub fn settings(id: &str) -> Map<String, Value> {
+    let mut out = Map::new();
+    for s in manifest(id).map(|m| m["settings"].clone()).and_then(|s| s.as_array().cloned()).unwrap_or_default() {
+        if let Some(k) = s["key"].as_str() {
+            out.insert(k.into(), s["default"].clone());
+        }
+    }
+    if let Ok(t) = std::fs::read_to_string(dir().join(id).join("settings.json")) {
+        if let Ok(Value::Object(o)) = serde_json::from_str(&t) {
+            for (k, v) in o {
+                if out.contains_key(&k) {
+                    out.insert(k, v);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn save_settings(id: &str, body: &str) -> Result<(), String> {
+    manifest(id).ok_or("onbekende extensie")?;
+    let v: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    if !v.is_object() || body.len() > 8000 {
+        return Err("ongeldige instellingen".into());
+    }
+    std::fs::write(dir().join(id).join("settings.json"), body).map_err(|e| e.to_string())
+}
+
+fn subst(s: &str, id: &str, arg: &str, value: Option<f64>) -> String {
+    let mut out = s
+        .replace("{arg}", arg)
+        .replace("{value}", &value.map(|v| v.round().to_string()).unwrap_or_default())
+        .replace("{dir}", &dir().join(id).to_string_lossy());
+    for (k, v) in settings(id) {
+        let t = match v {
+            Value::String(x) => x,
+            o => o.to_string(),
+        };
+        out = out.replace(&format!("{{settings.{k}}}"), &t);
+    }
+    out
+}
+
+fn hide(c: &mut Command) {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(c, 0x0800_0000);
+    let _ = c;
+}
+
+/// "ext:<id>:<command>[:<argument>]". Either returns an action for the agent to perform, or runs the command itself.
+pub fn invoke(action: &str, value: Option<f64>) -> Result<Option<String>, String> {
+    let rest = action.strip_prefix("ext:").ok_or("geen extensie-actie")?;
+    let mut it = rest.splitn(3, ':');
+    let id = it.next().unwrap_or("");
+    let cmd = it.next().ok_or("commando ontbreekt")?;
+    let arg = it.next().unwrap_or("");
+    if arg.len() > 80 || arg.contains("..") || !arg.chars().all(|c| c.is_alphanumeric() || " ._-()".contains(c)) {
+        return Err("ongeldig argument".into());
+    }
+    let m = manifest(id).ok_or("onbekende extensie")?;
+    let c = m["commands"].as_array().into_iter().flatten().find(|c| c["id"].as_str() == Some(cmd)).ok_or("onbekend commando")?;
+    if let Some(a) = c["action"].as_str() {
+        let real = subst(a, id, arg, value);
+        return if real.starts_with("ext:") { Err("een commando mag geen ander extensie-commando zijn".into()) } else { Ok(Some(real)) };
+    }
+    let prog = c["exec"]["cmd"].as_str().ok_or("exec.cmd ontbreekt")?;
+    let d = dir().join(id);
+    let exe = if d.join(prog).is_file() { d.join(prog) } else { prog.into() };
+    let args: Vec<String> = c["exec"]["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).map(|a| subst(a, id, arg, value)).collect();
+    let mut p = Command::new(exe);
+    p.args(args).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    hide(&mut p);
+    p.spawn().map_err(|e| e.to_string())?;
+    Ok(None)
+}
+
+fn safe_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 80 && !s.contains("..") && s.chars().all(|c| c.is_alphanumeric() || " ._-()".contains(c))
+}
+
+/// Files in one of the folders an extension says users may fill (manifest "uploads").
+pub fn list_files(id: &str, folder: &str) -> Result<Vec<String>, String> {
+    let m = manifest(id).ok_or("onbekende extensie")?;
+    if !m["uploads"].as_array().into_iter().flatten().any(|u| u.as_str() == Some(folder)) {
+        return Err("map niet toegestaan".into());
+    }
+    let mut v: Vec<String> = std::fs::read_dir(dir().join(id).join(folder)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    v.sort();
+    Ok(v)
+}
+
+pub fn save_file(id: &str, folder: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+    list_files(id, folder)?;
+    let ok = [".wav", ".png", ".json", ".txt"].iter().any(|e| name.to_lowercase().ends_with(e));
+    if !safe_name(name) || !ok {
+        return Err("bestandsnaam of -type niet toegestaan (wav, png, json, txt)".into());
+    }
+    let d = dir().join(id).join(folder);
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    std::fs::write(d.join(name), bytes).map_err(|e| e.to_string())
 }
 
 pub fn values() -> Map<String, Value> {
@@ -123,8 +219,7 @@ fn start(id: &str) -> Option<Child> {
     let exe = if d.join(cmd).is_file() { d.join(cmd) } else { cmd.into() };
     let mut c = Command::new(exe);
     c.args(args).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+    hide(&mut c);
     let mut child = c.spawn().ok()?;
     let out = child.stdout.take()?;
     let id = id.to_string();

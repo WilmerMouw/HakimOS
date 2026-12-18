@@ -41,6 +41,34 @@ pub fn keys(combo: &str) -> Result<(), String> {
     if n as usize == inputs.len() { Ok(()) } else { Err("SendInput was blocked".into()) }
 }
 
+/// File name (lower case) of the program that has the focused window.
+#[cfg(windows)]
+pub fn foreground_exe() -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 520];
+        let mut n = buf.len() as u32;
+        let r = QueryFullProcessImageNameW(p, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut n);
+        let _ = CloseHandle(p);
+        r.ok()?;
+        String::from_utf16_lossy(&buf[..n as usize]).rsplit('\\').next().map(|x| x.to_lowercase())
+    }
+}
+#[cfg(not(windows))]
+pub fn foreground_exe() -> Option<String> {
+    None
+}
+
 #[cfg(windows)]
 pub fn lock() -> Result<(), String> {
     unsafe { windows::Win32::System::Shutdown::LockWorkStation().map_err(|e| e.to_string()) }
