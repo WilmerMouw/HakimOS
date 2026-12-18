@@ -1,69 +1,80 @@
 # HakimOS
 
-Maakt van een oude Samsung-tablet een Stream Deck voor je pc: volume (ook per programma), microfoon, media, apps en sneltoetsen. De tablet draait mainline Linux met alleen deze app en hangt via USB aan de pc.
+[Nederlands](README.nl.md) | **English**
 
-## Wat het kan
+Turns an old Android tablet into a Stream Deck-style control surface for your Windows PC. The tablet boots straight into the app on a minimal mainline Linux system (no Android) and connects to the PC over USB. A small agent on the PC does the real work, so the tablet stays light and fast.
 
-- Tabbladen met knoppen, sliders en draaiknoppen, zelf in te delen
-- Volume van Windows, de microfoon en losse programma's
-- Media bedienen, websites en programma's openen, sneltoetsen, pc vergrendelen
-- **Studio**: editor op de pc, wijzigingen staan meteen op de tablet
-- Geluid bij aanraken, met de volumeknoppen van de tablet harder of zachter
+## What it does
 
-## Onderdelen
+- **Controls**: tabs with buttons, sliders and knobs you arrange yourself. Windows volume, microphone, per-app volume (with level meters), media keys, launching programs and websites, shortcuts, locking the PC.
+- **Studio**: a drag-and-drop editor on the PC with drop-down sections. Changes show up on the tablet instantly. Per-widget icons, emoji, your own images, colors and sizes, plus themes (also per tab).
+- **Extensions**: install, update and remove from the built-in store.
+  - Weather with animations (rain, snow, fog, thunder, sun, moon)
+  - Music with album cover as background
+  - Live flight map, PC monitoring (CPU, GPU, RAM, disk, network)
+  - Second screen (mirrors a PC monitor), drawing on your PC screen (1 finger draws, 2 point, 3 clear)
+  - Soundboard, equalizer presets, downloads, calendar, pomodoro, work environments, random game launcher, programming shortcuts
+- **On the tablet**: games (dice, coin, reaction, tic-tac-toe, memory), the Hakim mascot and intro, touch sounds, hardware power and volume keys.
+- **Pairing**: the PC remembers your tablets. An unknown tablet opens this page. Tabs can switch automatically per program, and a tab can be exported and imported.
+- Extensions only run while their tab is open, so nothing costs performance when you are not looking at it.
 
-| Map / bestand | Wat |
+## Parts
+
+| Folder / file | What |
 |---|---|
-| `agent/` | Rust-programma op de pc: voert acties uit, stuurt de indeling en status naar de tablet, serveert Studio |
-| `agent/src/studio.html` | Studio, de editor waarin je knoppen sleept en instelt |
-| `shell/` | De interface op de tablet (C + LVGL, DRM + evdev). Draait ook als venster op Windows |
-| `profiles/default.json` | De standaardindeling |
-| `make_bootimg.py` | Maakt een boot-image met de app, op basis van een mainline TWRP-image |
-| `tools/grab.py` | Screenshot van wat de tablet nu toont |
+| `agent/` | Rust program on the PC: runs actions, sends the layout and state to the tablet, streams the screen mirror, draws the overlay, serves Studio |
+| `agent/src/studio.html` | Studio, the editor |
+| `shell/` | The interface on the tablet (C + LVGL, DRM + evdev). Also runs as a window on Windows |
+| `extensions/` | The extensions. Each one has a `manifest.json` |
+| `registry/` | The extension registry the Studio store reads: zips, descriptions, screenshots, changelogs |
+| `profiles/default.json` | The default layout |
+| `make_bootimg.py` | Builds a boot image with the app, based on a mainline TWRP image |
+| `tools/` | `grab.py` (screenshot of the tablet), `make_registry.py` (rebuilds the registry) |
 
-## Ondersteund
+## Supported
 
-- **Samsung Galaxy Tab E 9.6 (SM-T560)**: werkt. Niet de SM-T560NU, dat is andere hardware.
-- Samsung Galaxy Tab S2 9.7 (SM-T813): gepland.
-- Pc: Windows 11. Linux-ondersteuning in de agent is onaf en ongetest.
+- **Samsung Galaxy Tab E 9.6 (SM-T560)**: works. Not the SM-T560NU, which is different hardware.
+- Samsung Galaxy Tab S2 9.7 (SM-T813): planned.
+- PC: Windows 11. Linux support in the agent is unfinished and untested.
 
-## Bouwen (Windows)
+The tablet has no Bluetooth or Wi-Fi in this setup, so everything goes over USB.
 
-Nodig: Rust, Python 3 en git.
+## Build (Windows)
+
+You need Rust, Python 3 and git.
 
 ```powershell
 rustup toolchain install stable-x86_64-pc-windows-gnu
 pip install ziglang
-python build.py          # agent + desktop-shell -> build/
-python build_tablet.py   # shell voor de tablet (armv7)
+python build.py          # agent + desktop shell -> build/
+python build_tablet.py   # shell for the tablet (armv7)
 ```
 
-## Installeren op de pc
+## Install on the PC
 
-Zet Android platform-tools (adb) in `build/platform-tools/` en draai:
+Put the Android platform-tools (adb) in `build/platform-tools/`, then run:
 
 ```powershell
 .\install.ps1
 ```
 
-Dit installeert naar `%USERPROFILE%\tabdeck`, start de agent bij het inloggen en zet "HakimOS Studio" op je bureaublad.
+This installs to `%USERPROFILE%\tabdeck`, starts the agent at login, and puts a Studio shortcut on your desktop. Open Studio from that shortcut.
 
-## Op de tablet zetten
+## Put it on the tablet
 
-> **Let op:** dit vervangt de Android-kernel. Android start daarna niet meer en een fout kan de tablet onbruikbaar maken. Maak eerst backups, vooral van `efs`.
+> **Warning:** this replaces the Android kernel. Android will no longer start, and a mistake can brick the tablet. Make backups first, especially of `efs`.
 
-1. Flash de mainline TWRP uit [denizkoekden/gtelwifi-mainline](https://github.com/denizkoekden/gtelwifi-mainline) op de recovery-partitie.
-2. Kopieer in TWRP via adb `KERNEL` (`mmcblk0p20`), `RECOVERY` (`mmcblk0p21`) en `efs` (`mmcblk0p17`) naar je pc.
-3. Maak het image: `python make_bootimg.py RECOVERY-twrp.img build/tabdeck-boot.img`
-4. Test het eerst op de recovery-partitie. Werkt het, schrijf het dan naar `KERNEL` en zet TWRP terug op recovery.
+1. Flash the mainline TWRP from [denizkoekden/gtelwifi-mainline](https://github.com/denizkoekden/gtelwifi-mainline) to the recovery partition.
+2. In TWRP, copy `KERNEL` (`mmcblk0p20`), `RECOVERY` (`mmcblk0p21`) and `efs` (`mmcblk0p17`) to your PC over adb.
+3. Build the image: `python make_bootimg.py RECOVERY-twrp.img build/tabdeck-boot.img`
+4. Test it on the recovery partition first. If it works, write it to `KERNEL` and put TWRP back on recovery.
 
-Kernel, device tree en ramdisk komen uit die TWRP (GPL-2.0) en zitten niet in deze repo.
+The kernel, device tree and ramdisk come from that TWRP (GPL-2.0) and are not in this repo.
 
-## Extensies
+## Extensions
 
-Extensies voegen widgets en knoppen toe (weer, muziek met cover, tekenen op je pc, wereldkaart, equalizer, ...).
-Open **Studio > Extensie-winkel** om er een te installeren of bij te werken. De lijst met beschrijving,
-installatiegids, vereisten, schermafbeeldingen en wijzigingen staat in [registry/](registry/README.md).
+Open **Studio > Extension store** to install or update an extension. The list, with description, install guide, requirements, screenshots and changelog, is in [registry/](registry/README.md). The store reads the registry from GitHub and falls back to the copy installed with HakimOS when it cannot reach it.
 
-Zelf een extensie maken: zie een voorbeeld in `extensions/`, verhoog `version` in `manifest.json` en draai
-`python tools/make_registry.py` om het register en de zips opnieuw te maken.
+To make your own: copy an example from `extensions/`, raise `version` in `manifest.json`, and run `python tools/make_registry.py` to rebuild the registry and zips.
+
+An extension can run programs on your PC, so only install extensions from people you trust.
