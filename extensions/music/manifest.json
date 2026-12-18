@@ -1,9 +1,40 @@
 {
-  "id": "music", "name": "Muziek", "version": "1.0.0", "author": "HakimOS",
+  "id": "music",
+  "name": "Muziek",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Toont wat er op je pc speelt (Spotify, YouTube, enz.) met de albumcover als achtergrond, plus knoppen voor vorige, pauze en volgende.",
   "compat": ">=0.3",
-  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "music.ps1"] },
+  "run": {
+    "cmd": "powershell",
+    "args": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "music.ps1"
+    ]
+  },
   "widgets": [
-    { "id": "player", "name": "Muziekspeler", "type": "music", "state": "music", "label": "Muziek", "w": 6, "h": 4 }
+    {
+      "id": "player",
+      "name": "Muziekspeler",
+      "type": "music",
+      "state": "music",
+      "label": "Muziek",
+      "w": 6,
+      "h": 4
+    }
+  ],
+  "installguide": "Voeg 'Muziekspeler' toe op een eigen tabblad, bij voorkeur groot.",
+  "requires": "Windows 10/11; werkt met alles dat media-informatie aan Windows doorgeeft.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Nummer, artiest en albumcover als achtergrond met bedieningsknoppen."
+    }
+  ],
+  "screenshots": [
+    "music.png"
   ]
 }

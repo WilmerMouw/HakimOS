@@ -1,24 +1,152 @@
 {
-  "id": "programming", "name": "Programmeren", "version": "1.0.0", "author": "HakimOS",
+  "id": "programming",
+  "name": "Programmeren",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Terminal, project openen, script starten en veelgebruikte code-sneltoetsen.",
   "compat": ">=0.2",
   "settings": [
-    { "key": "project", "label": "Projectmap", "default": "C:\\Users" },
-    { "key": "script", "label": "Script om te starten (.ps1)", "default": "" }
+    {
+      "key": "project",
+      "label": "Projectmap",
+      "default": "C:\\Users"
+    },
+    {
+      "key": "script",
+      "label": "Script om te starten (.ps1)",
+      "default": ""
+    }
   ],
   "commands": [
-    { "id": "terminal", "exec": { "cmd": "cmd", "args": ["/C", "start", "", "wt.exe"] } },
-    { "id": "project", "exec": { "cmd": "cmd", "args": ["/C", "code", "{settings.project}"] } },
-    { "id": "script", "exec": { "cmd": "cmd", "args": ["/C", "start", "", "powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "{settings.script}"] } }
+    {
+      "id": "terminal",
+      "exec": {
+        "cmd": "cmd",
+        "args": [
+          "/C",
+          "start",
+          "",
+          "wt.exe"
+        ]
+      }
+    },
+    {
+      "id": "project",
+      "exec": {
+        "cmd": "cmd",
+        "args": [
+          "/C",
+          "code",
+          "{settings.project}"
+        ]
+      }
+    },
+    {
+      "id": "script",
+      "exec": {
+        "cmd": "cmd",
+        "args": [
+          "/C",
+          "start",
+          "",
+          "powershell",
+          "-NoExit",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "{settings.script}"
+        ]
+      }
+    }
   ],
   "widgets": [
-    { "id": "terminal", "name": "Terminal openen", "type": "button", "action": "ext:programming:terminal", "icon": "keyboard", "label": "Terminal", "w": 1, "h": 1 },
-    { "id": "project", "name": "Project openen (VS Code)", "type": "button", "action": "ext:programming:project", "icon": "folder", "label": "Project", "w": 1, "h": 1 },
-    { "id": "script", "name": "Script starten", "type": "button", "action": "ext:programming:script", "icon": "play", "label": "Script", "w": 1, "h": 1 },
-    { "id": "palette", "name": "Code: commandopalet", "type": "button", "action": "keys:ctrl+shift+p", "icon": "list", "label": "Palet", "w": 1, "h": 1 },
-    { "id": "save", "name": "Code: alles opslaan", "type": "button", "action": "keys:ctrl+s", "icon": "save", "label": "Opslaan", "w": 1, "h": 1 },
-    { "id": "term2", "name": "Code: terminal in/uit", "type": "button", "action": "keys:ctrl+j", "icon": "keyboard", "label": "Terminal in code", "w": 1, "h": 1 },
-    { "id": "run", "name": "Code: starten (F5)", "type": "button", "action": "keys:f5", "icon": "play", "label": "Starten", "w": 1, "h": 1 },
-    { "id": "stop", "name": "Code: stoppen", "type": "button", "action": "keys:shift+f5", "icon": "stop", "label": "Stoppen", "w": 1, "h": 1 }
+    {
+      "id": "terminal",
+      "name": "Terminal openen",
+      "type": "button",
+      "action": "ext:programming:terminal",
+      "icon": "keyboard",
+      "label": "Terminal",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "project",
+      "name": "Project openen (VS Code)",
+      "type": "button",
+      "action": "ext:programming:project",
+      "icon": "folder",
+      "label": "Project",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "script",
+      "name": "Script starten",
+      "type": "button",
+      "action": "ext:programming:script",
+      "icon": "play",
+      "label": "Script",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "palette",
+      "name": "Code: commandopalet",
+      "type": "button",
+      "action": "keys:ctrl+shift+p",
+      "icon": "list",
+      "label": "Palet",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "save",
+      "name": "Code: alles opslaan",
+      "type": "button",
+      "action": "keys:ctrl+s",
+      "icon": "save",
+      "label": "Opslaan",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "term2",
+      "name": "Code: terminal in/uit",
+      "type": "button",
+      "action": "keys:ctrl+j",
+      "icon": "keyboard",
+      "label": "Terminal in code",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "run",
+      "name": "Code: starten (F5)",
+      "type": "button",
+      "action": "keys:f5",
+      "icon": "play",
+      "label": "Starten",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "stop",
+      "name": "Code: stoppen",
+      "type": "button",
+      "action": "keys:shift+f5",
+      "icon": "stop",
+      "label": "Stoppen",
+      "w": 1,
+      "h": 1
+    }
+  ],
+  "installguide": "Voeg de knoppen toe die je wilt; ze starten programma's of sneltoetsen voor VS Code.",
+  "requires": "VS Code in je PATH voor 'Project openen'.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Knoppen voor terminal, VS Code en scripts."
+    }
   ]
 }

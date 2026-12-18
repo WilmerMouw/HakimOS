@@ -1,0 +1,323 @@
+{
+ "version": 1,
+ "extensions": [
+  {
+   "id": "calendar",
+   "name": "Agenda",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Komende afspraken uit elke agenda met een ICS-link: Apple (iCloud, 'openbare agenda'), Samsung/Google ('geheime adres in iCal-indeling').",
+   "compat": ">=0.2",
+   "requires": "Een ICS-link.",
+   "installguide": "Plak bij de instellingen de ICS-link van je Apple- of Samsung-agenda (of een ander ICS-bestand).",
+   "settings": [
+    "ICS-link (https://... of webcal://...)"
+   ],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Volgende en komende afspraken. Terugkerende afspraken worden nog niet ondersteund."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/calendar-1.0.0.zip",
+   "sha256": "fe8996c3f3b8b5b49b22bf5bac57e522924cc71c4474780071a21c101669c297",
+   "size": 2122
+  },
+  {
+   "id": "downloads",
+   "name": "Downloads",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Toont wat Steam, Epic Games en je Downloads-map aan het binnenhalen zijn. Pauzeren, hervatten en prioriteit aanpassen kunnen Steam en Epic niet van buitenaf, dat blijft in hun eigen programma.",
+   "compat": ">=0.2",
+   "requires": "Steam en/of Epic Games Launcher.",
+   "installguide": "Voeg de download-widgets toe die je wilt zien.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Voortgang van Steam-, Epic- en map-downloads. Pauzeren kan niet van buitenaf."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/downloads-1.0.0.zip",
+   "sha256": "1870a45e98aa0523e27e2caafec900016755bd164ba4892916e06a456d870530",
+   "size": 1840
+  },
+  {
+   "id": "drawing",
+   "name": "Tekenen op je pc-scherm",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Teken met je vinger op de tablet en zie het bovenop alles op je pc. 1 vinger = tekenen, 2 vingers = wijzer (cursor), 3 vingers = alles wissen. Kies kleur en dikte bovenaan. Het tekenvenster laat klikken door en verschijnt alleen als er iets getekend is.",
+   "compat": ">=0.3",
+   "requires": "Alleen Windows 10/11 en USB-verbinding met de tablet.",
+   "installguide": "Voeg 'Tekenvlak' toe op een eigen tabblad. Geen verdere instellingen.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Tekenen op het pc-scherm: 1 vinger tekent, 2 wijzen, 3 wissen."
+    }
+   ],
+   "screenshots": [
+    "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/drawing.png"
+   ],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/drawing-1.0.0.zip",
+   "sha256": "c91bc2ce297cac4c69b3df4a34ceffa78a5ad9fcdbeba05fcaafcce837f5611a",
+   "size": 591
+  },
+  {
+   "id": "equalizer",
+   "name": "Equalizer",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Equalizer-knoppen voor je hele pc-geluid (Windows heeft zelf geen equalizer en kan er ook niet per programma een instellen). Werkt via het gratis Equalizer APO: installeer dat eenmalig (knop 'Installeren'), kies in de Configurator je uitvoerapparaat, en daarna wisselen de knoppen de preset.",
+   "compat": ">=0.3",
+   "requires": "Equalizer APO (gratis). Werkt voor al het pc-geluid, niet per programma.",
+   "installguide": "1) Klik 'Installeren' en installeer Equalizer APO. 2) Kies in de Configurator je uitvoerapparaat. 3) Gebruik de preset-knoppen.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Presets Vlak, Bass, Hoog, Stemmen, Gaming en Nacht."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/equalizer-1.0.0.zip",
+   "sha256": "73c8c3ba45aa58a3253e961b5cec30e8eb317d2aff27921b02aed2f029004622",
+   "size": 1737
+  },
+  {
+   "id": "game-launcher",
+   "name": "Willekeurig spel",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Kiest een willekeurig geïnstalleerd spel uit Steam of Epic Games en start het.",
+   "compat": ">=0.2",
+   "requires": "Steam en/of Epic Games Launcher.",
+   "installguide": "Voeg 'Willekeurig spel starten' toe. Het kiest uit je Steam- en Epic-games.",
+   "settings": [
+    "Welke winkel (all, steam of epic)"
+   ],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Start een willekeurig geïnstalleerd spel."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/game-launcher-1.0.0.zip",
+   "sha256": "c77a5338f7961e797564397391c575b066d498549bc6dbcf0d51969c0280b222",
+   "size": 1629
+  },
+  {
+   "id": "music",
+   "name": "Muziek",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Toont wat er op je pc speelt (Spotify, YouTube, enz.) met de albumcover als achtergrond, plus knoppen voor vorige, pauze en volgende.",
+   "compat": ">=0.3",
+   "requires": "Windows 10/11; werkt met alles dat media-informatie aan Windows doorgeeft.",
+   "installguide": "Voeg 'Muziekspeler' toe op een eigen tabblad, bij voorkeur groot.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Nummer, artiest en albumcover als achtergrond met bedieningsknoppen."
+    }
+   ],
+   "screenshots": [
+    "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/music.png"
+   ],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/music-1.0.0.zip",
+   "sha256": "f5c98de77ea064e543c7e017fb07480d368289a18e3d2920ebdf5ebc71428346",
+   "size": 2269
+  },
+  {
+   "id": "pc-monitor",
+   "name": "PC Monitor",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet.",
+   "compat": ">=0.2",
+   "requires": "Windows. Videokaart-meters werken alleen met een Nvidia-kaart (nvidia-smi).",
+   "installguide": "Zet een tabblad met meters neer (Monitor-widgets). Meer is niet nodig.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Eerste versie: processor, geheugen, schijf, netwerk, Nvidia-videokaart."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/pc-monitor-1.0.0.zip",
+   "sha256": "96e79883542f0f97b148ff63b8d58991ec0b5398e4068cd7f089c0ed312cb7c8",
+   "size": 1677
+  },
+  {
+   "id": "pomodoro",
+   "name": "Pomodoro",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Focusblokken en pauzes met pieptoon en statistieken van vandaag.",
+   "compat": ">=0.2",
+   "requires": "Geen.",
+   "installguide": "Voeg Timer, Tijd en stand en de knoppen toe. Stel de lengte in bij de instellingen.",
+   "settings": [
+    "Werkblok (minuten)",
+    "Pauze (minuten)"
+   ],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Focus-timer met pauzes en dagstatistiek."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/pomodoro-1.0.0.zip",
+   "sha256": "c3349a7d6fe25344164dc1e3e78463448ba5806d85c41af2a4986a54eb518e68",
+   "size": 2440
+  },
+  {
+   "id": "programming",
+   "name": "Programmeren",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Terminal, project openen, script starten en veelgebruikte code-sneltoetsen.",
+   "compat": ">=0.2",
+   "requires": "VS Code in je PATH voor 'Project openen'.",
+   "installguide": "Voeg de knoppen toe die je wilt; ze starten programma's of sneltoetsen voor VS Code.",
+   "settings": [
+    "Projectmap",
+    "Script om te starten (.ps1)"
+   ],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Knoppen voor terminal, VS Code en scripts."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/programming-1.0.0.zip",
+   "sha256": "a1058c8fb0a50dd8b3445bf1eff2ff6de67ce8319b58bf83d1f82ea1815d01e1",
+   "size": 884
+  },
+  {
+   "id": "second-monitor",
+   "name": "Tweede scherm",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Toont een monitor van je pc live op de tablet (spiegelen). Het beeld loopt alleen zolang het tabblad open staat. Een echt uitgebreid bureaublad kan met een virtueel beeldscherm-stuurprogramma op de pc: zet die monitor hier op het juiste nummer.",
+   "compat": ">=0.3",
+   "requires": "Tablet met USB-verbinding. Voor een echt uitgebreid bureaublad is een virtueel beeldscherm op de pc nodig.",
+   "installguide": "Voeg 'Monitor 1' of 'Monitor 2' toe op een eigen tabblad. Kies de monitor en de beeldsnelheid in de widget.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Spiegelt een pc-monitor naar de tablet, rond 14 beelden per seconde."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/second-monitor-1.0.0.zip",
+   "sha256": "c69f8d7102a8a942cf98fc6cefb76c3b8039e0ec5738a42f28f8ab16b0826e91",
+   "size": 635
+  },
+  {
+   "id": "soundboard",
+   "name": "Soundboard",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Speel geluiden af op je pc. Eigen .wav-bestanden toevoegen kan hierboven. Voor Discord: zie README.txt.",
+   "compat": ">=0.2",
+   "requires": "Voor Discord een virtuele audiokabel zoals VB-Cable.",
+   "installguide": "Upload .wav-bestanden in Studio bij deze extensie en voeg 'Knoppen voor alle geluiden' toe. Voor Discord: zie README.txt (virtuele audiokabel).",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Soundboard met uploadmap en stopknop."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/soundboard-1.0.0.zip",
+   "sha256": "cf075934dcf4a86da0b55c58965886c80b679d1b8f6a06084d5af473c277af09",
+   "size": 22247
+  },
+  {
+   "id": "weather",
+   "name": "Weer",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Live weer en voorspelling via Open-Meteo (geen account nodig). Zet je plaats in de instellingen.",
+   "compat": ">=0.2",
+   "requires": "Internetverbinding (Open-Meteo, geen account).",
+   "installguide": "Voeg het widget 'Weer met animatie' toe en vul je plaats in bij de extensie-instellingen.",
+   "settings": [
+    "Plaats"
+   ],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Weer met animatie voor regen, sneeuw, mist, onweer, zon en maan."
+    }
+   ],
+   "screenshots": [
+    "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/weather.png"
+   ],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/weather-1.0.0.zip",
+   "sha256": "c3a0f1ab32fbd2727bf2862f3baf94f9deb1121765f6a5a77918d59b3d36734f",
+   "size": 2043
+  },
+  {
+   "id": "work-env",
+   "name": "Werkomgeving",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Start je apps en zet de vensters op de juiste monitor en plek. Pas layout.json aan in de extensiemap.",
+   "compat": ">=0.2",
+   "requires": "Windows.",
+   "installguide": "Pas layout.json aan voor je eigen programma's en vensterplekken en voeg de knoppen toe.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Werk- en gameomgeving met één knop starten."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/work-env-1.0.0.zip",
+   "sha256": "194c3b511463ac609c5508d5f15cc1c37bad132b72be9ed4a2923d7fdca585da",
+   "size": 1897
+  },
+  {
+   "id": "world-map",
+   "name": "Wereldkaart",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Kaart met live vliegtuigen rond een plek naar keuze (gegevens van adsb.fi, geen account nodig). Haalt alleen gegevens op terwijl het tabblad met de kaart open staat. Scheepsverkeer en camera's zitten er niet in: die bronnen vragen een eigen sleutel.",
+   "compat": ">=0.3",
+   "requires": "Internetverbinding (adsb.fi, geen account). Alleen vliegtuigen, geen schepen of camera's.",
+   "installguide": "Voeg 'Kaart met vliegtuigen' toe op een eigen tabblad. Stel plek en straal in bij de instellingen.",
+   "settings": [
+    "Breedtegraad midden",
+    "Lengtegraad midden",
+    "Straal in zeemijlen (10-250)"
+   ],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Live vliegtuigen rond een plek, alleen actief als het tabblad open is."
+    }
+   ],
+   "screenshots": [
+    "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/world-map.png"
+   ],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/world-map-1.0.0.zip",
+   "sha256": "e16209fa93c988cc18242097a5d62f698f65c4e9a8d70c11b027fbc1001686de",
+   "size": 1775
+  }
+ ]
+}

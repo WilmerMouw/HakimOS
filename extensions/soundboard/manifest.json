@@ -1,14 +1,76 @@
 {
-  "id": "soundboard", "name": "Soundboard", "version": "1.0.0", "author": "HakimOS",
+  "id": "soundboard",
+  "name": "Soundboard",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Speel geluiden af op je pc. Eigen .wav-bestanden toevoegen kan hierboven. Voor Discord: zie README.txt.",
   "compat": ">=0.2",
-  "uploads": ["sounds"],
+  "uploads": [
+    "sounds"
+  ],
   "commands": [
-    { "id": "play", "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "play.ps1", "{arg}"] } },
-    { "id": "stop", "exec": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "play.ps1", "--stop"] } }
+    {
+      "id": "play",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "play.ps1",
+          "{arg}"
+        ]
+      }
+    },
+    {
+      "id": "stop",
+      "exec": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "play.ps1",
+          "--stop"
+        ]
+      }
+    }
   ],
   "widgets": [
-    { "id": "all", "name": "Knoppen voor alle geluiden", "type": "button", "icon": "audio", "expand": { "dir": "sounds", "types": [".wav"], "command": "play" }, "w": 1, "h": 1 },
-    { "id": "stop", "name": "Stop geluid", "type": "button", "action": "ext:soundboard:stop", "icon": "stop", "label": "Stop", "w": 1, "h": 1 }
+    {
+      "id": "all",
+      "name": "Knoppen voor alle geluiden",
+      "type": "button",
+      "icon": "audio",
+      "expand": {
+        "dir": "sounds",
+        "types": [
+          ".wav"
+        ],
+        "command": "play"
+      },
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "stop",
+      "name": "Stop geluid",
+      "type": "button",
+      "action": "ext:soundboard:stop",
+      "icon": "stop",
+      "label": "Stop",
+      "w": 1,
+      "h": 1
+    }
+  ],
+  "installguide": "Upload .wav-bestanden in Studio bij deze extensie en voeg 'Knoppen voor alle geluiden' toe. Voor Discord: zie README.txt (virtuele audiokabel).",
+  "requires": "Voor Discord een virtuele audiokabel zoals VB-Cable.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Soundboard met uploadmap en stopknop."
+    }
   ]
 }

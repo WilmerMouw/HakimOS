@@ -58,3 +58,12 @@ Dit installeert naar `%USERPROFILE%\tabdeck`, start de agent bij het inloggen en
 4. Test het eerst op de recovery-partitie. Werkt het, schrijf het dan naar `KERNEL` en zet TWRP terug op recovery.
 
 Kernel, device tree en ramdisk komen uit die TWRP (GPL-2.0) en zitten niet in deze repo.
+
+## Extensies
+
+Extensies voegen widgets en knoppen toe (weer, muziek met cover, tekenen op je pc, wereldkaart, equalizer, ...).
+Open **Studio > Extensie-winkel** om er een te installeren of bij te werken. De lijst met beschrijving,
+installatiegids, vereisten, schermafbeeldingen en wijzigingen staat in [registry/](registry/README.md).
+
+Zelf een extensie maken: zie een voorbeeld in `extensions/`, verhoog `version` in `manifest.json` en draai
+`python tools/make_registry.py` om het register en de zips opnieuw te maken.

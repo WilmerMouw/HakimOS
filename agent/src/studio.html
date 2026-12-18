@@ -53,6 +53,10 @@
   #head { display:flex; gap:14px; align-items:baseline; width:min(100%,1080px); }
   #head b { font-size:18px; letter-spacing:.01em; }
   #pages { display:flex !important; flex-direction:column; gap:6px; }
+  .store-shot { width:100%; border-radius:8px; border:1px solid var(--line); }
+  .badge { font-size:11px; padding:2px 7px; border-radius:99px; background:#27272a; color:var(--dim); margin-left:8px; }
+  .badge.new { background:#14532d; color:#bbf7d0; } .badge.up { background:#713f12; color:#fde68a; }
+  .store-log { margin:0; padding-left:16px; }
   .w .meter { position:absolute; border-radius:5px; background:linear-gradient(to top,#22c55e 62%,#22c55e2e 62%); }
 </style>
 
@@ -79,7 +83,12 @@
     <button id="soundOn"></button>
     <label>Volume<input id="soundVol" type="range" min="5" max="100" step="5"></label>
   </div></details>
-  <details class="sec" data-k="ext"><summary>Extensies</summary><div class="sec-body">
+  <details class="sec" data-k="store"><summary>Extensie-winkel</summary><div class="sec-body">
+    <div id="storeList" style="display:contents"></div>
+    <button id="storeAll" style="display:none">Alle updates installeren</button>
+    <button id="storeReload">Vernieuwen</button>
+  </div></details>
+  <details class="sec" data-k="ext"><summary>Geïnstalleerde extensies</summary><div class="sec-body">
     <div id="extList" style="display:contents"></div>
     <label>Extensie installeren (zipbestand)<input id="extFile" type="file" accept=".zip"></label>
     <div class="hint">Een extensie draait programma's op je pc, dus installeer alleen van iemand die je vertrouwt.</div>
@@ -344,7 +353,13 @@ async function importTab(file) {
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       await api("/api/icon", { method:"POST", body:u });
     }
-    const missing = (d.needs || []).filter(n => !EXT.some(e => e.id === n));
+    let missing = (d.needs || []).filter(n => !EXT.some(e => e.id === n));
+    if (missing.length) {
+      if (!STORE) await loadStore();
+      for (const id of missing) { const e = (STORE || []).find(x => x.id === id); if (e) await installFromStore(e); }
+      await loadExt();
+      missing = missing.filter(n => !EXT.some(e => e.id === n));
+    }
     edit(() => { profile.pages.push(d.tab); page = profile.pages.length - 1; sel = null; });
     status(missing.length ? "Tabblad geïmporteerd. Installeer nog de extensie(s): " + missing.join(", ") : "Tabblad geïmporteerd.", !!missing.length);
   } catch (e) { status("Importeren lukt niet: " + e.message, true); }
@@ -581,6 +596,59 @@ document.querySelectorAll("details.sec[data-k]").forEach(d => {
   const v = localStorage.getItem("fold:" + d.dataset.k); if (v !== null) d.open = v === "1";
   d.ontoggle = () => localStorage.setItem("fold:" + d.dataset.k, d.open ? "1" : "0");
 });
+const APP_VERSION = "0.3";
+const REGISTRY = "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/index.json";
+let STORE = null;
+const vnum = v => String(v).split(".").map(n => parseInt(n) || 0);
+const newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+const compatible = c => { const m = /^>=\s*([\d.]+)$/.exec(c || ""); return !m || !newer(m[1], APP_VERSION); };
+async function sha256(buf) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map(b => b.toString(16).padStart(2, "0")).join(""); }
+async function installFromStore(e) {
+  if (!compatible(e.compat)) { status(`“${e.name}” vraagt HakimOS ${e.compat.replace(">=", "")} of nieuwer.`, true); return false; }
+  try {
+    status(`“${e.name}” downloaden...`);
+    const r = await fetch(e.zip, { cache:"no-store" });
+    if (!r.ok) throw new Error("download mislukt (" + r.status + ")");
+    const buf = await r.arrayBuffer();
+    if (await sha256(buf) !== e.sha256) throw new Error("het bestand klopt niet met het register");
+    const up = await api("/api/ext", { method:"POST", body:buf });
+    if (!up.ok) throw new Error(await up.text());
+    status(`“${e.name}” ${e.version} geïnstalleerd.`);
+    return true;
+  } catch (err) { status("Installeren lukt niet: " + err.message, true); return false; }
+}
+async function loadStore() {
+  const box = $("#storeList");
+  try {
+    const r = await fetch(REGISTRY + "?t=" + Date.now(), { cache:"no-store" });
+    if (!r.ok) throw new Error(r.status);
+    STORE = (await r.json()).extensions || [];
+  } catch (err) { box.replaceChildren(el("div", { className:"hint", textContent:"De winkel is nu niet bereikbaar (geen internet?)." })); return; }
+  const have = Object.fromEntries(EXT.map(m => [m.id, m.version]));
+  const updates = STORE.filter(e => have[e.id] && newer(e.version, have[e.id]));
+  $("#storeAll").style.display = updates.length ? "" : "none";
+  $("#storeAll").textContent = `Alle updates installeren (${updates.length})`;
+  box.replaceChildren(...STORE.map(e => {
+    const mine = have[e.id], upd = mine && newer(e.version, mine);
+    const sum = el("summary", {}, e.name, el("span", { className:"badge " + (upd ? "up" : mine ? "" : "new"), textContent: upd ? "update " + e.version : mine ? "geïnstalleerd" : "nieuw" }));
+    const body = el("div", { className:"sec-body" }, el("div", { className:"hint", textContent:e.description }));
+    const add = (t, v) => v && body.append(el("div", { className:"hint" }, el("b", { textContent:t + ": " }), v));
+    add("Instellen", e.installguide); add("Vereist", e.requires); add("Past bij", "HakimOS " + (e.compat || "alle versies").replace(">=", "") + (compatible(e.compat) ? "" : " (nieuwer dan jouw versie)"));
+    if ((e.settings || []).length) add("Instellingen", e.settings.join(", "));
+    for (const u of e.screenshots || []) body.append(el("img", { className:"store-shot", src:u, loading:"lazy" }));
+    if ((e.changelog || []).length) body.append(el("div", { className:"hint" }, el("b", { textContent:"Wijzigingen" }), el("ul", { className:"store-log" }, ...e.changelog.map(c => el("li", { textContent:c.version + ": " + c.notes })))));
+    const b = el("button", { textContent: upd ? `Bijwerken naar ${e.version}` : mine ? "Opnieuw installeren" : "Installeren", className: mine && !upd ? "" : "on" });
+    b.onclick = async () => { b.disabled = true; if (await installFromStore(e)) { await loadExt(); } loadStore(); };
+    body.append(b);
+    return el("details", { className:"sec" }, sum, body);
+  }));
+}
+$("#storeAll").onclick = async () => {
+  const have = Object.fromEntries(EXT.map(m => [m.id, m.version]));
+  for (const e of STORE.filter(e => have[e.id] && newer(e.version, have[e.id]))) await installFromStore(e);
+  await loadExt(); loadStore();
+};
+$("#storeReload").onclick = loadStore;
 function render() {
   renderTheme(); renderHakim();
   const snd = sounds();
@@ -643,7 +711,7 @@ addEventListener("focus", async () => {
   try {
     const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
     if (!r.ok) throw new Error(await r.text());
-    profile = await r.json(); saved = JSON.stringify(profile); render(); loadExt(); loadDevices(); status("Alles wat je verandert staat meteen op je tablet.");
+    profile = await r.json(); saved = JSON.stringify(profile); render(); loadExt().then(loadStore); loadDevices(); status("Alles wat je verandert staat meteen op je tablet.");
   } catch (e) { status(e.message, true); }
 })();
 </script>

@@ -1,12 +1,65 @@
 {
-  "id": "weather", "name": "Weer", "version": "1.0.0", "author": "HakimOS",
+  "id": "weather",
+  "name": "Weer",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Live weer en voorspelling via Open-Meteo (geen account nodig). Zet je plaats in de instellingen.",
   "compat": ">=0.2",
-  "settings": [ { "key": "city", "label": "Plaats", "default": "Amsterdam" } ],
-  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "weather.ps1"] },
+  "settings": [
+    {
+      "key": "city",
+      "label": "Plaats",
+      "default": "Amsterdam"
+    }
+  ],
+  "run": {
+    "cmd": "powershell",
+    "args": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "weather.ps1"
+    ]
+  },
   "widgets": [
-    { "id": "main", "name": "Weer met animatie", "type": "weather", "state": "weather", "label": "Weer", "w": 4, "h": 4 },
-    { "id": "temp", "name": "Temperatuur", "type": "text", "state": "weather.temp", "label": "Temperatuur", "w": 2, "h": 2 },
-    { "id": "forecast", "name": "Voorspelling", "type": "text", "state": "weather.forecast", "label": "Voorspelling", "w": 6, "h": 2 }
+    {
+      "id": "main",
+      "name": "Weer met animatie",
+      "type": "weather",
+      "state": "weather",
+      "label": "Weer",
+      "w": 4,
+      "h": 4
+    },
+    {
+      "id": "temp",
+      "name": "Temperatuur",
+      "type": "text",
+      "state": "weather.temp",
+      "label": "Temperatuur",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "forecast",
+      "name": "Voorspelling",
+      "type": "text",
+      "state": "weather.forecast",
+      "label": "Voorspelling",
+      "w": 6,
+      "h": 2
+    }
+  ],
+  "installguide": "Voeg het widget 'Weer met animatie' toe en vul je plaats in bij de extensie-instellingen.",
+  "requires": "Internetverbinding (Open-Meteo, geen account).",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Weer met animatie voor regen, sneeuw, mist, onweer, zon en maan."
+    }
+  ],
+  "screenshots": [
+    "weather.png"
   ]
 }

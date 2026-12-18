@@ -176,5 +176,13 @@
       "w": 2,
       "h": 2
     }
+  ],
+  "installguide": "1) Klik 'Installeren' en installeer Equalizer APO. 2) Kies in de Configurator je uitvoerapparaat. 3) Gebruik de preset-knoppen.",
+  "requires": "Equalizer APO (gratis). Werkt voor al het pc-geluid, niet per programma.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Presets Vlak, Bass, Hoog, Stemmen, Gaming en Nacht."
+    }
   ]
 }

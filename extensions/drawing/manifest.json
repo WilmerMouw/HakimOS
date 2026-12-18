@@ -1,8 +1,30 @@
 {
-  "id": "drawing", "name": "Tekenen op je pc-scherm", "version": "1.0.0", "author": "HakimOS",
+  "id": "drawing",
+  "name": "Tekenen op je pc-scherm",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Teken met je vinger op de tablet en zie het bovenop alles op je pc. 1 vinger = tekenen, 2 vingers = wijzer (cursor), 3 vingers = alles wissen. Kies kleur en dikte bovenaan. Het tekenvenster laat klikken door en verschijnt alleen als er iets getekend is.",
   "compat": ">=0.3",
   "widgets": [
-    { "id": "pad", "name": "Tekenvlak", "type": "draw", "state": "draw", "label": "Tekenen", "w": 9, "h": 6 }
+    {
+      "id": "pad",
+      "name": "Tekenvlak",
+      "type": "draw",
+      "state": "draw",
+      "label": "Tekenen",
+      "w": 9,
+      "h": 6
+    }
+  ],
+  "installguide": "Voeg 'Tekenvlak' toe op een eigen tabblad. Geen verdere instellingen.",
+  "requires": "Alleen Windows 10/11 en USB-verbinding met de tablet.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Tekenen op het pc-scherm: 1 vinger tekent, 2 wijzen, 3 wissen."
+    }
+  ],
+  "screenshots": [
+    "drawing.png"
   ]
 }

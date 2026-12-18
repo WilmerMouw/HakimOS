@@ -1,15 +1,58 @@
 {
-  "id": "world-map", "name": "Wereldkaart", "version": "1.0.0", "author": "HakimOS",
+  "id": "world-map",
+  "name": "Wereldkaart",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Kaart met live vliegtuigen rond een plek naar keuze (gegevens van adsb.fi, geen account nodig). Haalt alleen gegevens op terwijl het tabblad met de kaart open staat. Scheepsverkeer en camera's zitten er niet in: die bronnen vragen een eigen sleutel.",
   "compat": ">=0.3",
   "lazy": true,
   "settings": [
-    { "key": "lat", "label": "Breedtegraad midden", "default": 52.3 },
-    { "key": "lon", "label": "Lengtegraad midden", "default": 4.8 },
-    { "key": "radius", "label": "Straal in zeemijlen (10-250)", "default": 150 }
+    {
+      "key": "lat",
+      "label": "Breedtegraad midden",
+      "default": 52.3
+    },
+    {
+      "key": "lon",
+      "label": "Lengtegraad midden",
+      "default": 4.8
+    },
+    {
+      "key": "radius",
+      "label": "Straal in zeemijlen (10-250)",
+      "default": 150
+    }
   ],
-  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "map.ps1"] },
+  "run": {
+    "cmd": "powershell",
+    "args": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "map.ps1"
+    ]
+  },
   "widgets": [
-    { "id": "map", "name": "Kaart met vliegtuigen", "type": "worldmap", "state": "world-map", "label": "Wereldkaart", "w": 8, "h": 6 }
+    {
+      "id": "map",
+      "name": "Kaart met vliegtuigen",
+      "type": "worldmap",
+      "state": "world-map",
+      "label": "Wereldkaart",
+      "w": 8,
+      "h": 6
+    }
+  ],
+  "installguide": "Voeg 'Kaart met vliegtuigen' toe op een eigen tabblad. Stel plek en straal in bij de instellingen.",
+  "requires": "Internetverbinding (adsb.fi, geen account). Alleen vliegtuigen, geen schepen of camera's.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Live vliegtuigen rond een plek, alleen actief als het tabblad open is."
+    }
+  ],
+  "screenshots": [
+    "world-map.png"
   ]
 }

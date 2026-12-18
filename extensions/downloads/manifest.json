@@ -1,12 +1,65 @@
 {
-  "id": "downloads", "name": "Downloads", "version": "1.0.0", "author": "HakimOS",
+  "id": "downloads",
+  "name": "Downloads",
+  "version": "1.0.0",
+  "author": "HakimOS",
   "description": "Toont wat Steam, Epic Games en je Downloads-map aan het binnenhalen zijn. Pauzeren, hervatten en prioriteit aanpassen kunnen Steam en Epic niet van buitenaf, dat blijft in hun eigen programma.",
   "compat": ">=0.2",
-  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "downloads.ps1"] },
+  "run": {
+    "cmd": "powershell",
+    "args": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "downloads.ps1"
+    ]
+  },
   "widgets": [
-    { "id": "steam", "name": "Steam-download", "type": "text", "state": "downloads.steam", "label": "Steam", "w": 4, "h": 2 },
-    { "id": "steam_pct", "name": "Steam-voortgang", "type": "gauge", "state": "downloads.steam_pct", "label": "Steam", "unit": "%", "w": 2, "h": 2 },
-    { "id": "epic", "name": "Epic Games", "type": "text", "state": "downloads.epic", "label": "Epic Games", "w": 4, "h": 2 },
-    { "id": "files", "name": "Downloads-map", "type": "text", "state": "downloads.files", "label": "Downloads-map", "w": 4, "h": 2 }
+    {
+      "id": "steam",
+      "name": "Steam-download",
+      "type": "text",
+      "state": "downloads.steam",
+      "label": "Steam",
+      "w": 4,
+      "h": 2
+    },
+    {
+      "id": "steam_pct",
+      "name": "Steam-voortgang",
+      "type": "gauge",
+      "state": "downloads.steam_pct",
+      "label": "Steam",
+      "unit": "%",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games",
+      "type": "text",
+      "state": "downloads.epic",
+      "label": "Epic Games",
+      "w": 4,
+      "h": 2
+    },
+    {
+      "id": "files",
+      "name": "Downloads-map",
+      "type": "text",
+      "state": "downloads.files",
+      "label": "Downloads-map",
+      "w": 4,
+      "h": 2
+    }
+  ],
+  "installguide": "Voeg de download-widgets toe die je wilt zien.",
+  "requires": "Steam en/of Epic Games Launcher.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Voortgang van Steam-, Epic- en map-downloads. Pauzeren kan niet van buitenaf."
+    }
   ]
 }

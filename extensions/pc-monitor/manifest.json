@@ -5,13 +5,83 @@
   "author": "HakimOS",
   "description": "Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet.",
   "compat": ">=0.2",
-  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "monitor.ps1"] },
+  "run": {
+    "cmd": "powershell",
+    "args": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "monitor.ps1"
+    ]
+  },
   "widgets": [
-    { "id": "cpu", "name": "Processor", "type": "gauge", "state": "pc-monitor.cpu", "label": "CPU", "unit": "%", "w": 2, "h": 2 },
-    { "id": "ram", "name": "Geheugen", "type": "gauge", "state": "pc-monitor.ram", "label": "RAM", "unit": "%", "w": 2, "h": 2 },
-    { "id": "disk", "name": "Schijf C:", "type": "gauge", "state": "pc-monitor.disk", "label": "Schijf C:", "unit": "%", "w": 2, "h": 2 },
-    { "id": "gpu", "name": "Videokaart (Nvidia)", "type": "gauge", "state": "pc-monitor.gpu", "label": "GPU", "unit": "%", "w": 2, "h": 2 },
-    { "id": "gpu_temp", "name": "Temperatuur videokaart", "type": "gauge", "state": "pc-monitor.gpu_temp", "label": "GPU temp", "unit": " C", "w": 2, "h": 2 },
-    { "id": "net", "name": "Netwerk", "type": "text", "state": "pc-monitor.net", "label": "Netwerk", "w": 4, "h": 2 }
+    {
+      "id": "cpu",
+      "name": "Processor",
+      "type": "gauge",
+      "state": "pc-monitor.cpu",
+      "label": "CPU",
+      "unit": "%",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "ram",
+      "name": "Geheugen",
+      "type": "gauge",
+      "state": "pc-monitor.ram",
+      "label": "RAM",
+      "unit": "%",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "disk",
+      "name": "Schijf C:",
+      "type": "gauge",
+      "state": "pc-monitor.disk",
+      "label": "Schijf C:",
+      "unit": "%",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "gpu",
+      "name": "Videokaart (Nvidia)",
+      "type": "gauge",
+      "state": "pc-monitor.gpu",
+      "label": "GPU",
+      "unit": "%",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "gpu_temp",
+      "name": "Temperatuur videokaart",
+      "type": "gauge",
+      "state": "pc-monitor.gpu_temp",
+      "label": "GPU temp",
+      "unit": " C",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "net",
+      "name": "Netwerk",
+      "type": "text",
+      "state": "pc-monitor.net",
+      "label": "Netwerk",
+      "w": 4,
+      "h": 2
+    }
+  ],
+  "installguide": "Zet een tabblad met meters neer (Monitor-widgets). Meer is niet nodig.",
+  "requires": "Windows. Videokaart-meters werken alleen met een Nvidia-kaart (nvidia-smi).",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Eerste versie: processor, geheugen, schijf, netwerk, Nvidia-videokaart."
+    }
   ]
 }
