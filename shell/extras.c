@@ -1,5 +1,7 @@
 #include "extras.h"
 #include "sound.h"
+#include "ws.h"
+#include "device.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -620,6 +622,82 @@ static void mirror_tick(void) {}
 static void mirror_reset(void) {}
 #endif
 
+/* ------------------------------------------------ drawing on the PC screen */
+
+#ifndef _WIN32
+static const uint32_t PEN[] = { 0xff3b30, 0xffcc00, 0x34c759, 0x0a84ff, 0xffffff, 0xbf5af2 };
+typedef struct { lv_obj_t *card, *msg; uint32_t color; int size, prev_n, was_down; uint32_t last; } draw_t;
+static draw_t *DR;
+
+static void dr_color(lv_event_t *e) {
+    if (!DR) return;
+    DR->color = PEN[(intptr_t)lv_event_get_user_data(e)];
+    lv_label_set_text(DR->msg, "1 vinger tekent - 2 wijzen - 3 wissen");
+}
+static void dr_size(lv_event_t *e) {
+    (void)e;
+    if (!DR) return;
+    DR->size = DR->size >= 24 ? 4 : DR->size + 8;
+}
+
+void extras_draw(lv_obj_t *card, int w, int h) {
+    if (DR) return;
+    DR = calloc(1, sizeof *DR);
+    DR->card = card; DR->color = PEN[0]; DR->size = 12;
+    lv_obj_set_style_pad_all(card, 0, 0);
+    DR->msg = label(card, "1 vinger tekent - 2 wijzen - 3 wissen", &lv_font_montserrat_16, 0x9ca3af);
+    lv_obj_align(DR->msg, LV_ALIGN_BOTTOM_MID, 0, -8);
+    int bw = imin(44, (w - 120) / 6);
+    for (int i = 0; i < 6; i++) {
+        lv_obj_t *b = shape(card, bw, bw, bw / 2, PEN[i], 255);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_pos(b, 10 + i * (bw + 8), 8);
+        lv_obj_add_event_cb(b, dr_color, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    lv_obj_t *s = shape(card, 88, bw, 10, 0x3a3a3e, 255);
+    lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(s, LV_ALIGN_TOP_RIGHT, -10, 8);
+    lv_obj_add_event_cb(s, dr_size, LV_EVENT_CLICKED, NULL);
+    label(s, "dikte", &lv_font_montserrat_16, 0xffffff);
+    lv_obj_center(lv_obj_get_child(s, 0));
+    (void)h;
+}
+
+static void draw_tick(void) {
+    if (!DR) return;
+    int xs[10], ys[10], n = 0;
+    if (visible(DR->card)) n = device_touches(xs, ys, 10);
+    lv_area_t a; lv_obj_get_coords(DR->card, &a);
+    int top = a.y1 + 60;                                  /* colour strip is not a drawing area */
+    if (n > 0 && ys[0] < top && n == 1) n = 0;
+    uint32_t now = tick_ms();
+    if (n == 0) {
+        if (DR->was_down) { ws_send("{\"type\":\"draw\",\"n\":0}"); DR->was_down = 0; }
+        DR->prev_n = 0;
+        return;
+    }
+    if (n >= 3) {
+        if (DR->prev_n < 3) ws_send("{\"type\":\"draw\",\"n\":3}");
+        DR->prev_n = 3; DR->was_down = 1;
+        return;
+    }
+    if (now - DR->last < 12) return;
+    DR->last = now;
+    int w = a.x2 - a.x1 + 1, h = a.y2 - top + 1;
+    float fx = (float)(xs[0] - a.x1) / w, fy = (float)(ys[0] - top) / h;
+    if (n == 2) { fx = (fx + (float)(xs[1] - a.x1) / w) / 2; fy = (fy + (float)(ys[1] - top) / h) / 2; }
+    char m[120];
+    snprintf(m, sizeof m, "{\"type\":\"draw\",\"n\":%d,\"x\":%.4f,\"y\":%.4f,\"c\":\"%06x\",\"s\":%d}", n, fx, fy, (unsigned)DR->color, DR->size);
+    ws_send(m);
+    DR->prev_n = n; DR->was_down = 1;
+}
+static void draw_reset(void) { free(DR); DR = NULL; }
+#else
+void extras_draw(lv_obj_t *card, int w, int h) { (void)card; (void)w; (void)h; }
+static void draw_tick(void) {}
+static void draw_reset(void) {}
+#endif
+
 /* ------------------------------------------------- Hakim (the living book) */
 
 typedef struct { lv_obj_t *root, *eyeL, *eyeR, *pupL, *pupR, *mouth, *footL, *footR, *zz; int s; } hak_t;
@@ -835,11 +913,13 @@ void extras_reset(void) {
     for (int i = 0; i < nWX; i++) { free(WX[i]); WX[i] = NULL; }
     nWX = 0;
     mirror_reset();
+    draw_reset();
 }
 
 void extras_tick(void) {
     for (int i = 0; i < nWX; i++) if (visible(WX[i]->card)) wx_tick(WX[i]);
     mirror_tick();
+    draw_tick();
     if (hk_made) hk_tick();
     if (intro_ov) intro_tick();
 }

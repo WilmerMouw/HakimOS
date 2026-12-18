@@ -83,6 +83,23 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     lv_display_flush_ready(d);
 }
 
+/* all fingers, for the drawing widget (LVGL itself only follows slot 0) */
+static struct { int on, x, y; } fin[10];
+static struct input_absinfo tax, tay;
+int device_touches(int *xs, int *ys, int max) {
+    int n = 0;
+    for (int i = 0; i < 10 && tax.maximum; i++) {
+        if (!fin[i].on) continue;
+        int x = fin[i].x * pw / (tax.maximum + 1), y = fin[i].y * ph / (tay.maximum + 1), lx = x, ly = y;
+        if (rotate == 90)       { lx = y; ly = pw - 1 - x; }
+        else if (rotate == 180) { lx = pw - 1 - x; ly = ph - 1 - y; }
+        else if (rotate == 270) { lx = ph - 1 - y; ly = x; }
+        if (n < max) { xs[n] = lx; ys[n] = ly; }
+        n++;
+    }
+    return n;
+}
+
 static void read_touch(lv_indev_t *in, lv_indev_data_t *data) {
     static int rx, ry, down;
     static struct input_absinfo ax, ay;
@@ -91,8 +108,13 @@ static void read_touch(lv_indev_t *in, lv_indev_data_t *data) {
         ioctl(touch_fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay);
         fprintf(stderr, "touch range %d x %d\n", ax.maximum, ay.maximum);
     }
-    struct input_event e; int slot0 = 1;
+    tax = ax; tay = ay;
+    struct input_event e; int slot0 = 1; static int cur;
     while (read(touch_fd, &e, sizeof e) == sizeof e) {
+        if (e.type == EV_ABS && e.code == ABS_MT_SLOT) cur = e.value >= 0 && e.value < 10 ? e.value : 0;
+        else if (e.type == EV_ABS && e.code == ABS_MT_TRACKING_ID) fin[cur].on = e.value >= 0;
+        else if (e.type == EV_ABS && e.code == ABS_MT_POSITION_X) fin[cur].x = e.value;
+        else if (e.type == EV_ABS && e.code == ABS_MT_POSITION_Y) fin[cur].y = e.value;
         if (e.type == EV_ABS && e.code == ABS_MT_SLOT) slot0 = e.value == 0;
         else if (e.type == EV_ABS && slot0 && e.code == ABS_MT_POSITION_X) rx = e.value;
         else if (e.type == EV_ABS && slot0 && e.code == ABS_MT_POSITION_Y) ry = e.value;

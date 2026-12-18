@@ -2,6 +2,7 @@ mod audio;
 mod ext;
 mod input;
 mod mirror;
+mod overlay;
 mod studio;
 
 use serde_json::{json, Map, Value};
@@ -315,6 +316,10 @@ fn serve(stream: TcpStream) {
         match ws.read() {
             Ok(Message::Text(t)) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                    if v["type"] == "draw" {
+                        overlay::handle(&v);
+                        continue;
+                    }
                     if v["type"] == "hello" {
                         device_seen(v["id"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or("tablet"));
                         continue;

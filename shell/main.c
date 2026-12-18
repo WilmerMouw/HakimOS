@@ -273,6 +273,13 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         extras_weather(card, iw, ih, w->state);
         return;
     }
+    if (!strcmp(w->type, "draw")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_draw(card, iw, ih);
+        return;
+    }
     if (!strcmp(w->type, "mirror")) {
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);

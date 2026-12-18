@@ -6,6 +6,7 @@
 void extras_reset(void);                                   /* before the UI is rebuilt */
 void extras_weather(lv_obj_t *card, int w, int h, const char *state_prefix);
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps);   /* PC screen on the tablet */
+void extras_draw(lv_obj_t *card, int w, int h);                             /* finger drawing on the PC */
 void extras_values(cJSON *values);                         /* new data from the PC */
 void extras_game(lv_obj_t *card, const char *game, int w, int h, uint32_t accent, uint32_t text);
 void extras_profile(cJSON *profile, int sw, int sh);       /* hakim + intro settings */
