@@ -341,8 +341,8 @@ function renderScreen() {
     else if (w.icon) { icon = el("i", { textContent: ICONS[w.icon] || "" }); icon.style.fontSize = size * .8 + "px"; }
     if (icon) inner.append(icon);
     if (!w.hideLabel) { const b = el("b", { textContent: name || "" }); b.style.fontSize = ({ s:16, l:28 }[w.textSize] || 20) * k + "px"; inner.append(b); }
-    if (w.type === "game" || w.type === "weather" || w.type === "mirror" || w.type === "draw") {
-      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : w.type === "draw" ? "✏️" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : w.type === "draw" ? "Tekenen" : "Weer" }));
+    if (w.type === "game" || w.type === "weather" || w.type === "mirror" || w.type === "draw" || w.type === "music") {
+      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : w.type === "draw" ? "✏️" : w.type === "music" ? "🎵" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : w.type === "draw" ? "Tekenen" : w.type === "music" ? "Muziek" : "Weer" }));
       inner.firstChild.style.fontSize = 40 * k + "px";
     } else if (!btn) {
       const accent = w.color || t.accent, shape = el("span", { className: w.type === "knob" ? "ring" : "bar" });
@@ -480,7 +480,7 @@ function renderInspector() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
   if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
-  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm", draw:"Tekenen" }[w.type] }));
+  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm", draw:"Tekenen", music:"Muziek" }[w.type] }));
   if (!w.label_state) {
     const t = el("input", { value: w.label || "" });
     t.onchange = () => edit(() => w.label = t.value);

@@ -184,7 +184,9 @@ static int vnum(cJSON *v, const char *prefix, const char *key, int def) {
     return cJSON_IsNumber(i) ? i->valueint : def;
 }
 
+static void music_values(cJSON *values);
 void extras_values(cJSON *values) {
+    music_values(values);
     for (int n = 0; n < nWX; n++) {
         weather_t *x = WX[n];
         lv_label_set_text(x->city, vstr(values, x->prefix, "city", ""));
@@ -622,6 +624,144 @@ static void mirror_tick(void) {}
 static void mirror_reset(void) {}
 #endif
 
+/* ------------------------------------------------ music with cover art */
+
+typedef struct {
+    lv_obj_t *card, *bg, *cover, *title, *artist, *play;
+    char prefix[40];
+    lv_image_dsc_t bdsc, cdsc;          /* background and cover, already scaled to size (no GPU scaling) */
+    uint16_t *bpx, *cpx;
+    int has, w, h, cs;
+} music_t;
+static music_t *MU[2];
+static int nMU;
+static uint8_t cover_px[128 * 128 * 2];   /* last cover received, kept across UI rebuilds */
+static int cover_has;
+
+static void mu_press(lv_event_t *e) {
+    char m[96];
+    snprintf(m, sizeof m, "{\"type\":\"action\",\"action\":\"%s\"}", (const char *)lv_event_get_user_data(e));
+    ws_send(m);
+}
+
+static void mu_button(lv_obj_t *parent, const char *sym, const char *action, int w) {
+    lv_obj_t *b = shape(parent, w, 56, 28, 0x000000, 110);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *l = label(b, sym, &lv_font_montserrat_16, 0xffffff);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, mu_press, LV_EVENT_CLICKED, (void *)action);
+}
+
+/* bilinear scale of the 128x128 cover into dst (dw x dh); shade 0..256 darkens */
+static void mu_scale(uint16_t *dst, int dw, int dh, int shade) {
+    const uint16_t *src = (const uint16_t *)cover_px;
+    for (int y = 0; y < dh; y++) {
+        int fy = (y * 127 * 256) / (dh > 1 ? dh - 1 : 1), y0 = fy >> 8, y1 = y0 < 127 ? y0 + 1 : y0, wy = fy & 255;
+        for (int x = 0; x < dw; x++) {
+            int fx = (x * 127 * 256) / (dw > 1 ? dw - 1 : 1), x0 = fx >> 8, x1 = x0 < 127 ? x0 + 1 : x0, wx = fx & 255;
+            uint16_t p[4] = { src[y0 * 128 + x0], src[y0 * 128 + x1], src[y1 * 128 + x0], src[y1 * 128 + x1] };
+            int wgt[4] = { (256 - wx) * (256 - wy), wx * (256 - wy), (256 - wx) * wy, wx * wy };
+            int r = 0, g = 0, bl = 0;
+            for (int i = 0; i < 4; i++) { r += (p[i] >> 11) * wgt[i]; g += ((p[i] >> 5) & 63) * wgt[i]; bl += (p[i] & 31) * wgt[i]; }
+            r = (r >> 16) * shade >> 8; g = (g >> 16) * shade >> 8; bl = (bl >> 16) * shade >> 8;
+            dst[y * dw + x] = (uint16_t)(r << 11 | g << 5 | bl);
+        }
+    }
+}
+
+static void mu_apply(music_t *m) {
+    if (m->has) {
+        mu_scale(m->bpx, m->w, m->h, 110);
+        mu_scale(m->cpx, m->cs, m->cs, 256);
+        lv_image_cache_drop(&m->bdsc); lv_image_cache_drop(&m->cdsc);
+        lv_obj_remove_flag(m->bg, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(m->cover, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_invalidate(m->bg); lv_obj_invalidate(m->cover);
+    } else {
+        lv_obj_add_flag(m->bg, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(m->cover, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void extras_cover(const char *b64) {
+    int n = 0, bits = 0; unsigned acc = 0;
+    for (const char *p = b64; *p && *p != '='; p++) {
+        int v = *p >= 'A' && *p <= 'Z' ? *p - 'A' : *p >= 'a' && *p <= 'z' ? *p - 'a' + 26
+              : *p >= '0' && *p <= '9' ? *p - '0' + 52 : *p == '+' ? 62 : *p == '/' ? 63 : -1;
+        if (v < 0) continue;
+        acc = acc << 6 | v; bits += 6;
+        if (bits >= 8) { bits -= 8; if (n < (int)sizeof cover_px) cover_px[n] = acc >> bits; n++; }
+    }
+    cover_has = n == (int)sizeof cover_px;
+    for (int i = 0; i < nMU; i++) { MU[i]->has = cover_has; mu_apply(MU[i]); }
+}
+
+static void mu_image(lv_image_dsc_t *d, uint16_t *px, int w, int h) {
+    d->header.magic = LV_IMAGE_HEADER_MAGIC;
+    d->header.cf = LV_COLOR_FORMAT_RGB565;
+    d->header.w = w; d->header.h = h; d->header.stride = w * 2;
+    d->data_size = (uint32_t)w * h * 2;
+    d->data = (const uint8_t *)px;
+}
+
+void extras_music(lv_obj_t *card, int w, int h, const char *prefix) {
+    if (nMU >= 2 || w < 100 || h < 100) return;
+    music_t *m = calloc(1, sizeof *m);
+    MU[nMU++] = m;
+    m->card = card; m->w = w; m->h = h;
+    snprintf(m->prefix, sizeof m->prefix, "%s", prefix);
+    m->cs = imin(h - 120, w / 2 - 30);
+    if (m->cs < 64) m->cs = 64;
+    m->bpx = calloc((size_t)w * h, 2); m->cpx = calloc((size_t)m->cs * m->cs, 2);
+    if (!m->bpx || !m->cpx) return;
+    mu_image(&m->bdsc, m->bpx, w, h);
+    mu_image(&m->cdsc, m->cpx, m->cs, m->cs);
+    m->has = cover_has;
+    lv_obj_set_style_pad_all(card, 0, 0);
+    lv_obj_set_style_clip_corner(card, true, 0);
+    m->bg = lv_image_create(card);
+    lv_image_set_src(m->bg, &m->bdsc);
+    lv_obj_set_pos(m->bg, 0, 0);
+    lv_obj_remove_flag(m->bg, LV_OBJ_FLAG_CLICKABLE);
+    m->cover = lv_image_create(card);
+    lv_image_set_src(m->cover, &m->cdsc);
+    lv_obj_set_pos(m->cover, 20, 20);
+    int tx = 20 + m->cs + 20, tw = w - tx - 16;
+    if (tw < 80) { tx = 16; tw = w - 32; }
+    m->title = label(card, "", &lv_font_montserrat_16, 0xffffff);
+    lv_label_set_long_mode(m->title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(m->title, tw);
+    lv_obj_set_pos(m->title, tx, 24);
+    m->artist = label(card, "", &lv_font_montserrat_16, 0xc7c7cc);
+    lv_label_set_long_mode(m->artist, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(m->artist, tw);
+    lv_obj_set_pos(m->artist, tx, 52);
+    int bw = imin(70, (tw - 16) / 3);
+    lv_obj_t *row = lv_obj_create(card);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(row, 0, 0); lv_obj_set_style_border_width(row, 0, 0); lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_size(row, bw * 3 + 16, 56);
+    lv_obj_set_pos(row, tx, h - 76);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    mu_button(row, LV_SYMBOL_PREV, "keys:media_prev", bw);
+    mu_button(row, LV_SYMBOL_PLAY, "keys:media_play", bw);
+    m->play = lv_obj_get_child(lv_obj_get_child(row, 1), 0);
+    mu_button(row, LV_SYMBOL_NEXT, "keys:media_next", bw);
+    mu_apply(m);
+}
+
+static void music_values(cJSON *values) {
+    for (int i = 0; i < nMU; i++) {
+        music_t *m = MU[i];
+        lv_label_set_text(m->title, vstr(values, m->prefix, "title", "Niets aan het spelen"));
+        lv_label_set_text(m->artist, vstr(values, m->prefix, "artist", ""));
+        lv_label_set_text(m->play, vnum(values, m->prefix, "playing", 0) ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    }
+}
+static void music_reset(void) {
+    for (int i = 0; i < nMU; i++) { free(MU[i]->bpx); free(MU[i]->cpx); free(MU[i]); MU[i] = NULL; }
+    nMU = 0;
+}
+
 /* ------------------------------------------------ drawing on the PC screen */
 
 #ifndef _WIN32
@@ -914,6 +1054,7 @@ void extras_reset(void) {
     nWX = 0;
     mirror_reset();
     draw_reset();
+    music_reset();
 }
 
 void extras_tick(void) {

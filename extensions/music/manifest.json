@@ -1,0 +1,9 @@
+{
+  "id": "music", "name": "Muziek", "version": "1.0.0", "author": "HakimOS",
+  "description": "Toont wat er op je pc speelt (Spotify, YouTube, enz.) met de albumcover als achtergrond, plus knoppen voor vorige, pauze en volgende.",
+  "compat": ">=0.3",
+  "run": { "cmd": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "music.ps1"] },
+  "widgets": [
+    { "id": "player", "name": "Muziekspeler", "type": "music", "state": "music", "label": "Muziek", "w": 6, "h": 4 }
+  ]
+}

@@ -240,6 +240,8 @@ fn serve(stream: TcpStream) {
     let mut next_levels = Instant::now();
     let mut levels_sent = Value::Null;
     let mut next_fg = Instant::now();
+    let mut next_cover = Instant::now();
+    let mut cover_sent: Option<Option<SystemTime>> = None;
     let mut last_fg: Option<String> = None;
     'conn: loop {
         if Instant::now() >= next_file {
@@ -268,6 +270,7 @@ fn serve(stream: TcpStream) {
                             break;
                         }
                         profile = p;
+                        cover_sent = None;
                         sent = Value::Null;
                         next_poll = Instant::now();
                     }
@@ -290,6 +293,21 @@ fn serve(stream: TcpStream) {
                 }
             } else {
                 meters = None;
+            }
+        }
+        if Instant::now() >= next_cover {
+            next_cover = Instant::now() + Duration::from_millis(700);
+            if widgets(&profile).any(|w| w["type"] == "music") {
+                let f = ext::dir().join("music").join("cover.rgb565");
+                let stamp = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
+                if cover_sent != Some(stamp) {
+                    use base64::Engine;
+                    let data = std::fs::read(&f).ok().filter(|d| d.len() == 128 * 128 * 2).map(|d| base64::engine::general_purpose::STANDARD.encode(d)).unwrap_or_default();
+                    if ws.send(Message::Text(json!({"type": "cover", "data": data}).to_string())).is_err() {
+                        break;
+                    }
+                    cover_sent = Some(stamp);
+                }
             }
         }
         if Instant::now() >= next_fg {

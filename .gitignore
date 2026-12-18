@@ -10,3 +10,4 @@ studio-token
 extensions/*/settings.json
 extensions/*/state.json
 extensions/*/stats.json
+extensions/*/cover.rgb565

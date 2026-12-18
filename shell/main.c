@@ -273,6 +273,13 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         extras_weather(card, iw, ih, w->state);
         return;
     }
+    if (!strcmp(w->type, "music")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_music(card, iw, ih, w->state);
+        return;
+    }
     if (!strcmp(w->type, "draw")) {
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
@@ -589,6 +596,8 @@ static void pump(int ms) {
                 shown = -1;
             } else if (m && !strcmp(str(m, "type"), "image")) {
                 add_image(str(m, "id"), str(m, "data"));
+            } else if (m && !strcmp(str(m, "type"), "cover")) {
+                extras_cover(str(m, "data"));
             } else if (m && !strcmp(str(m, "type"), "levels")) {
                 cJSON *lv = cJSON_GetObjectItem(m, "values");
                 for (int i = 0; i < nW; i++)

@@ -55,7 +55,7 @@ fn validate(p: &Value) -> Result<(), String> {
                         return Err("onbekend spelletje".into());
                     }
                 }
-                Some("mirror" | "draw") => {}
+                Some("mirror" | "draw" | "music") => {}
                 Some("gauge" | "text" | "weather") => {
                     if w["state"].as_str().map(|a| a.is_empty() || a.len() >= 64).unwrap_or(true) {
                         return Err("state ontbreekt of is te lang".into());
