@@ -58,6 +58,51 @@
   .badge.new { background:#14532d; color:#bbf7d0; } .badge.up { background:#713f12; color:#fde68a; }
   .store-log { margin:0; padding-left:16px; }
   .w .meter { position:absolute; border-radius:5px; background:linear-gradient(to top,#22c55e 62%,#22c55e2e 62%); }
+  /* ---- premium look ---- */
+  :root { --glow:color-mix(in srgb, var(--accent) 45%, transparent); --edge:rgba(255,255,255,.07); }
+  body { font:14px/1.4 "Segoe UI Variable Text","Inter",system-ui,sans-serif; letter-spacing:.005em;
+         background:radial-gradient(1200px 700px at 50% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%), radial-gradient(900px 600px at 100% 110%, #1b1033 0%, transparent 60%), var(--bg); }
+  aside { background:linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.012)), #0e0e12; scrollbar-width:thin; scrollbar-color:#2b2b31 transparent; }
+  #left { border-right:1px solid var(--edge); } #right { border-left:1px solid var(--edge); }
+  details.sec { background:linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)); border:1px solid var(--edge); box-shadow:0 6px 18px rgba(0,0,0,.28); transition:border-color .2s, box-shadow .2s; }
+  details.sec:hover { border-color:rgba(255,255,255,.14); }
+  details.sec[open] { box-shadow:0 10px 26px rgba(0,0,0,.38); }
+  details.sec > summary { font-size:13px; letter-spacing:.02em; }
+  details.sec > summary::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--glow); margin-right:10px; flex:none; }
+  details.sec > summary { justify-content:flex-start; } details.sec > summary::after { margin-left:auto; }
+  details.sec[open] > summary { border-bottom:1px solid var(--edge); }
+  details.sec details.sec { box-shadow:none; background:rgba(255,255,255,.03); }
+  button, input, select { background:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.025)), var(--card); border:1px solid var(--edge); border-radius:10px; transition:transform .12s ease, border-color .15s, box-shadow .15s, background .15s; }
+  button:hover { border-color:var(--accent); box-shadow:0 0 0 3px var(--glow); }
+  button:active { transform:scale(.97); }
+  button.on { background:linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent)); border-color:transparent; color:#fff; box-shadow:0 6px 18px var(--glow); }
+  input:focus, select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--glow); }
+  input[type=range] { background:none; border:none; box-shadow:none; }
+  label { font-size:12px; letter-spacing:.02em; }
+  #head { padding:2px 4px 10px; }
+  #head b { font-size:20px; font-weight:700; background:linear-gradient(90deg,#fff,color-mix(in srgb, var(--accent) 70%, #fff)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #head::after { content:"Studio"; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+  #tablet { border:12px solid #17171b; border-radius:30px; box-shadow:0 0 0 1px #34343b, 0 30px 80px rgba(0,0,0,.6), 0 0 90px -20px var(--glow); background:#000; }
+  #screen { border-radius:6px; }
+  .w > div { transition:transform .15s ease, box-shadow .2s ease; }
+  .w:hover > div { transform:translateY(-1px); }
+  .w.sel > div { border-color:var(--accent) !important; box-shadow:0 0 0 2px var(--glow), 0 10px 26px rgba(0,0,0,.5); }
+  .handle { box-shadow:0 0 12px var(--glow); }
+  #status { padding:7px 14px; border-radius:99px; background:rgba(255,255,255,.05); border:1px solid var(--edge); font-size:12px; }
+  .hint { opacity:.9; }
+  /* card styles in the preview, same as on the tablet */
+  #screen[data-style=soft] .w > div { background-image:linear-gradient(rgba(255,255,255,.08), rgba(0,0,0,.2)); border:1px solid rgba(255,255,255,.09); box-shadow:0 8px 22px rgba(0,0,0,.45); }
+  #screen[data-style=glass] .w > div { opacity:.92; background-image:linear-gradient(rgba(255,255,255,.14), rgba(255,255,255,.03)); border:1px solid rgba(255,255,255,.22); box-shadow:0 6px 16px rgba(0,0,0,.3); backdrop-filter:blur(8px); }
+  #screen[data-style=neon] .w > div { border:2px solid var(--t-acc); box-shadow:0 0 16px color-mix(in srgb, var(--t-acc) 55%, transparent); }
+  /* ---- responsive ---- */
+  @media (max-width:1320px) { body { grid-template-columns:290px 1fr 290px; } main { padding:16px; } }
+  @media (max-width:1040px) {
+    body { display:flex; flex-direction:column; height:auto; min-height:100vh; overflow:auto; }
+    main { order:-1; padding:14px; } aside { overflow:visible; border:none !important; }
+    #tablet { width:100%; border-width:8px; border-radius:22px; }
+    #left, #right { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); align-items:start; }
+    #inspector { grid-column:1 / -1; }
+  }
 </style>
 
 <aside id="left">
@@ -366,7 +411,7 @@ async function importTab(file) {
 }
 function renderScreen() {
   const s = $("#screen"), g = cur().grid, t = theme(), k = s.clientWidth / 1280;
-  s.style.setProperty("--t-bg", t.bg); s.style.setProperty("--t-text", t.text);
+  s.style.setProperty("--t-bg", t.bg); s.style.setProperty("--t-text", t.text); s.style.setProperty("--t-acc", t.accent); s.dataset.style = t.style || "soft";
   s.style.backgroundSize = `${100 / g.cols}% ${100 / g.rows}%`;
   s.replaceChildren(...cur().widgets.map(w => {
     const inner = el("div"), btn = w.type === "button";
@@ -483,6 +528,7 @@ function appearance(box, w) {
 }
 function renderTheme() {
   const t = themeG();
+  document.documentElement.style.setProperty("--accent", t.accent);
   $("#themes").replaceChildren(...Object.entries(THEMES).map(([name, c]) => {
     const b = el("button", { textContent:name });
     Object.assign(b.style, { background:c.card, color:c.text, borderColor:c.accent });
@@ -496,6 +542,8 @@ function renderTheme() {
     i.onchange = () => edit(() => set(k, i.value));
     f.append(field(text, i));
   }
+  f.append(field("Kaartstijl", select([["soft","Zacht (premium)"],["glass","Glas"],["neon","Neon"],["flat","Vlak"]], t.style || "soft", v => edit(() => set("style", v)))));
+  f.append(checkbox("Animaties (indrukken, tabwissel)", t.anim !== false, on => set("anim", on)));
   f.append(range("Ronde hoeken", t.radius, 0, 48, 2, v => set("radius", v)));
   const pt = cur().theme, pbtn = el("button", { textContent: pt ? "Dit tabblad: eigen stijl weghalen" : "Dit tabblad een eigen stijl geven" });
   pbtn.onclick = () => edit(() => { if (cur().theme) delete cur().theme; else cur().theme = { bg:t.bg, card:t.card, accent:t.accent, text:t.text }; });

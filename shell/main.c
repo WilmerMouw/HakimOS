@@ -36,7 +36,7 @@ static cJSON *values;
 
 /* Theme colours; replaced by the profile's "theme" on every rebuild. */
 static uint32_t COL_BG, COL_CARD, COL_TEXT, COL_DIM, COL_ACCENT;
-static int RADIUS, GAP;
+static int RADIUS, GAP, STYLE = 1, ANIM = 1;   /* STYLE: 0 flat, 1 soft, 2 glass, 3 neon */
 #define COL_ALERT  0xdc2626
 
 static const struct { const char *name, *symbol; } ICONS[] = {
@@ -119,6 +119,7 @@ static void on_feel(lv_event_t *e) {
     w->step = v / 5;
 }
 
+static void skin_colors(lv_obj_t *o, uint32_t base, int active, uint32_t accent);
 static void show_page(int p) {
     if (p < 0 || p >= nP) p = 0;
     page = p;
@@ -126,9 +127,9 @@ static void show_page(int p) {
     extras_page(p);
     if (ws_connected()) { char vm[48]; snprintf(vm, sizeof vm, "{\"type\":\"view\",\"page\":%d}", p); ws_send(vm); }
     for (int i = 0; i < nP; i++) {
-        if (i == p) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+        if (i == p) { lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN); if (ANIM) lv_obj_fade_in(pages[i], 170, 0); }
         else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_bg_color(tabs[i], lv_color_hex(i == p ? COL_ACCENT : COL_CARD), 0);
+        skin_colors(tabs[i], COL_CARD, i == p, COL_ACCENT);
     }
     if (tabs[p]) lv_obj_scroll_to_view(tabs[p], LV_ANIM_ON);
 }
@@ -182,6 +183,49 @@ static void plain(lv_obj_t *o, int radius) {
     lv_obj_set_style_radius(o, radius, 0);
     lv_obj_set_style_pad_all(o, 0, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+/* Premium look: gradients, soft shadows, glass or neon edges, and a springy press. */
+static lv_style_t st_trans, st_press;
+static lv_style_transition_dsc_t tr_dsc;
+static const lv_style_prop_t tr_props[] = { LV_STYLE_TRANSFORM_SCALE_X, LV_STYLE_TRANSFORM_SCALE_Y, LV_STYLE_SHADOW_WIDTH, 0 };
+static void skin_init(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    lv_style_transition_dsc_init(&tr_dsc, tr_props, lv_anim_path_ease_out, 140, 0, NULL);
+    lv_style_init(&st_trans); lv_style_set_transition(&st_trans, &tr_dsc);
+    lv_style_set_transform_pivot_x(&st_trans, LV_PCT(50)); lv_style_set_transform_pivot_y(&st_trans, LV_PCT(50));
+    lv_style_init(&st_press); lv_style_set_transform_scale_x(&st_press, 238); lv_style_set_transform_scale_y(&st_press, 238);
+}
+static void skin_colors(lv_obj_t *o, uint32_t base, int active, uint32_t accent) {
+    uint32_t top = active ? accent : base;
+    if (STYLE == 0) { lv_obj_set_style_bg_color(o, lv_color_hex(top), 0); lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0); return; }
+    uint32_t hi = mix(0xffffff, top, STYLE == 2 ? 14 : 10), lo = mix(0x000000, top, STYLE == 3 ? 0 : 20);
+    if (STYLE == 3) { lv_obj_set_style_bg_color(o, lv_color_hex(top), 0); lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0); return; }
+    lv_obj_set_style_bg_color(o, lv_color_hex(hi), 0);
+    lv_obj_set_style_bg_grad_color(o, lv_color_hex(lo), 0);
+    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
+}
+static void skin(lv_obj_t *o, uint32_t base, uint32_t accent, int pressable) {
+    skin_init();
+    skin_colors(o, base, 0, accent);
+    switch (STYLE) {
+    case 1:
+        lv_obj_set_style_border_width(o, 1, 0); lv_obj_set_style_border_color(o, lv_color_hex(mix(0xffffff, base, 16)), 0); lv_obj_set_style_border_opa(o, 110, 0);
+        lv_obj_set_style_shadow_width(o, 22, 0); lv_obj_set_style_shadow_offset_y(o, 6, 0); lv_obj_set_style_shadow_color(o, lv_color_hex(0x000000), 0); lv_obj_set_style_shadow_opa(o, 110, 0);
+        break;
+    case 2:
+        lv_obj_set_style_bg_opa(o, 205, 0);
+        lv_obj_set_style_border_width(o, 1, 0); lv_obj_set_style_border_color(o, lv_color_hex(0xffffff), 0); lv_obj_set_style_border_opa(o, 55, 0);
+        lv_obj_set_style_shadow_width(o, 16, 0); lv_obj_set_style_shadow_offset_y(o, 4, 0); lv_obj_set_style_shadow_color(o, lv_color_hex(0x000000), 0); lv_obj_set_style_shadow_opa(o, 70, 0);
+        break;
+    case 3:
+        lv_obj_set_style_border_width(o, 2, 0); lv_obj_set_style_border_color(o, lv_color_hex(accent), 0); lv_obj_set_style_border_opa(o, 170, 0);
+        lv_obj_set_style_shadow_width(o, 18, 0); lv_obj_set_style_shadow_color(o, lv_color_hex(accent), 0); lv_obj_set_style_shadow_opa(o, 80, 0);
+        break;
+    }
+    if (pressable && ANIM) { lv_obj_add_style(o, &st_trans, 0); lv_obj_add_style(o, &st_press, LV_STATE_PRESSED); }
 }
 
 static const char *symbol_of(const char *name) {
@@ -259,6 +303,7 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     lv_obj_set_pos(card, x + gap / 2, y + gap / 2);
     lv_obj_set_size(card, iw, ih);
     lv_obj_set_style_bg_color(card, lv_color_hex(w->bg), 0);
+    skin(card, w->bg, accent, is_btn);
     w->label = text(card, str(it, "label"), font, is_btn ? COL_TEXT : COL_DIM);
     lv_label_set_long_mode(w->label, LV_LABEL_LONG_DOT);
     lv_obj_set_width(w->label, iw > 20 ? iw - 16 : iw);
@@ -447,6 +492,8 @@ static void build_ui(cJSON *profile) {
     COL_ACCENT = color(theme, "accent", 0x3b82f6);
     COL_DIM = mix(COL_TEXT, COL_CARD, 58);
     RADIUS = num(theme, "radius", 18);
+    { const char *st = str(theme, "style"); STYLE = !strcmp(st, "flat") ? 0 : !strcmp(st, "glass") ? 2 : !strcmp(st, "neon") ? 3 : 1; }
+    ANIM = !cJSON_IsFalse(cJSON_GetObjectItem(theme, "anim"));
     GAP = num(theme, "gap", 12);
     if (RADIUS < 0) RADIUS = 0;
     if (GAP < 0) GAP = 0;
@@ -472,6 +519,7 @@ static void build_ui(cJSON *profile) {
         int i = nP++;
         tabs[i] = lv_button_create(tabstrip);
         plain(tabs[i], RADIUS < 26 ? RADIUS : 26);
+        skin(tabs[i], COL_CARD, COL_ACCENT, 1);
         lv_obj_set_pos(tabs[i], gap + i * tw, gap);
         lv_obj_set_size(tabs[i], tw - gap, bar - gap);
         lv_obj_center(text(tabs[i], str(p, "title"), &lv_font_montserrat_20, COL_TEXT));
