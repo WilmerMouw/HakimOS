@@ -23,6 +23,9 @@
 #include <libavcodec/avcodec.h>
 #include "wifi.h"
 
+/* libavcodec built without the AV1 code still references this film-grain helper from its H264 SEI parser */
+void ff_aom_uninit_film_grain_params(void *p) { (void)p; }
+
 static long now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000; }
 
 /* ---------- output to the shell ---------- */
