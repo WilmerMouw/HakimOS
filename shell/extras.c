@@ -545,6 +545,7 @@ typedef struct {
     uint8_t hdr[12];
     int hdrn, rx, ry, rw, rh, x0, y0, quiet;   /* rx..rh: where the monitor sits in the picture */
     uint32_t last_try, t0, frames;
+    int port, tl, tn; char req[720], txt[200];   /* camera: other port, own request line, status text from the daemon */
 } mirror_t;
 static mirror_t *MR[2];
 static int nMR;
@@ -558,11 +559,11 @@ static void mr_open(mirror_t *m) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return;
     struct sockaddr_in a; memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET; a.sin_port = htons(getenv("TABDECK_MIRROR_PORT") ? atoi(getenv("TABDECK_MIRROR_PORT")) : 8790);
+    a.sin_family = AF_INET; a.sin_port = htons(m->port ? m->port : getenv("TABDECK_MIRROR_PORT") ? atoi(getenv("TABDECK_MIRROR_PORT")) : 8790);
     inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return; }
-    char req[64];
-    int n = snprintf(req, sizeof req, "MIRROR %d %d %d %d\n", m->w, m->h, m->fps, m->mon);
+    char req[720];
+    int n = m->port ? snprintf(req, sizeof req, "%s", m->req) : snprintf(req, sizeof req, "MIRROR %d %d %d %d\n", m->w, m->h, m->fps, m->mon);
     if (send(fd, req, n, 0) != n) { close(fd); return; }
     int big = 1 << 20;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
@@ -589,9 +590,17 @@ static void mr_tick(mirror_t *m) {
                 if (m->hdrn == 12) {
                     uint32_t len; uint16_t r[4];
                     memcpy(&len, m->hdr, 4); memcpy(r, m->hdr + 4, 8);
+                    if (len & 0x80000000u) { m->tl = (int)(len & 0xffff); if (m->tl > (int)sizeof m->txt - 1) m->tl = sizeof m->txt - 1; m->tn = 0; if (m->tl == 0) m->hdrn = 0; continue; }
                     if (len != size) { mr_close(m); return; }
                     m->rx = r[0]; m->ry = r[1]; m->rw = r[2]; m->rh = r[3];
                 }
+                continue;
+            }
+        } else if (m->tl > 0) {                              /* status text from the camera daemon */
+            n = recv(m->fd, m->txt + m->tn, m->tl - m->tn, 0);
+            if (n > 0) {
+                m->tn += (int)n;
+                if (m->tn == m->tl) { m->txt[m->tl] = 0; lv_label_set_text(m->info, m->txt); m->tl = 0; m->tn = 0; m->hdrn = 0; }
                 continue;
             }
         } else {
@@ -605,7 +614,8 @@ static void mr_tick(mirror_t *m) {
                     lv_image_cache_drop(&m->dsc);
                     lv_obj_invalidate(m->img);
                     uint32_t dt = tick_ms() - m->t0;
-                    if (dt > 1500) { if (!m->quiet) lv_label_set_text_fmt(m->info, "%u fps", (unsigned)(m->frames * 1000 / dt)); m->t0 = tick_ms(); m->frames = 0; }
+                    if (m->port && m->frames == 1 && m->info) lv_label_set_text(m->info, "");
+                    if (dt > 1500) { if (!m->quiet && !m->port) lv_label_set_text_fmt(m->info, "%u fps", (unsigned)(m->frames * 1000 / dt)); m->t0 = tick_ms(); m->frames = 0; }
                 }
                 continue;
             }
@@ -624,8 +634,8 @@ int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h) {
     return 0;
 }
 
-void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) {
-    if (nMR >= 2 || w < 64 || h < 64) return;
+static mirror_t *mirror_make(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) {
+    if (nMR >= 2 || w < 64 || h < 64) return NULL;
     mirror_t *m = calloc(1, sizeof *m);
     MR[nMR++] = m;
     m->card = card; m->fd = -1; m->w = w; m->h = h; m->x0 = x0; m->y0 = y0; m->quiet = quiet; m->mon = monitor < 1 ? 1 : monitor; m->fps = fps < 1 ? 15 : fps > 30 ? 30 : fps;
@@ -643,6 +653,17 @@ void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor,
     lv_obj_remove_flag(m->img, LV_OBJ_FLAG_CLICKABLE);
     m->info = label(card, quiet ? "" : "tweede scherm wordt gestart...", &lv_font_montserrat_16, 0x9ca3af);
     lv_obj_align(m->info, LV_ALIGN_TOP_RIGHT, -8, 6);
+    return m;
+}
+void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) { mirror_make(card, x0, y0, w, h, monitor, fps, quiet); }
+
+/* Thermal camera (Lahoux): the daemon on 127.0.0.1:8793 joins the camera's Wi-Fi and decodes its stream. */
+void extras_camera(lv_obj_t *card, int w, int h, const char *ssid, const char *pass, const char *url, int fps) {
+    mirror_t *m = mirror_make(card, 0, 0, w, h, 1, fps, 0); if (!m) return;
+    m->port = 8793;
+    snprintf(m->req, sizeof m->req, "CAM\t%d\t%d\t%d\t%s\t%s\t%s\n", w, h, m->fps, ssid, pass, url);
+    lv_label_set_text(m->info, "camera wordt gestart...");
+    lv_obj_align(m->info, LV_ALIGN_TOP_LEFT, 12, 8);
 }
 
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { extras_mirror_at(card, 0, 0, w, h, monitor, fps, 0); }
@@ -653,6 +674,7 @@ static void mirror_reset(void) {
     nMR = 0;
 }
 #else
+void extras_camera(lv_obj_t *card, int w, int h, const char *ssid, const char *pass, const char *url, int fps) { (void)card; (void)w; (void)h; (void)ssid; (void)pass; (void)url; (void)fps; }
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { (void)card; (void)w; (void)h; (void)monitor; (void)fps; }
 void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) { (void)card; (void)x0; (void)y0; (void)w; (void)h; (void)monitor; (void)fps; (void)quiet; }
 int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h) { (void)card; (void)x; (void)y; (void)w; (void)h; return 0; }

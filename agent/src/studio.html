@@ -441,8 +441,8 @@ function renderScreen() {
     else if (w.icon) { icon = el("i", { textContent: ICONS[w.icon] || "" }); icon.style.fontSize = size * .8 + "px"; }
     if (icon) inner.append(icon);
     if (!w.hideLabel) { const b = el("b", { textContent: name || "" }); b.style.fontSize = ({ s:16, l:28 }[w.textSize] || 20) * k + "px"; inner.append(b); }
-    if (w.type === "game" || w.type === "weather" || w.type === "mirror" || w.type === "draw" || w.type === "music" || w.type === "worldmap") {
-      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : w.type === "draw" ? "✏️" : w.type === "music" ? "🎵" : w.type === "worldmap" ? "🗺" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : w.type === "draw" ? "Tekenen" : w.type === "music" ? "Muziek" : w.type === "worldmap" ? "Kaart" : "Weer" }));
+    if (w.type === "game" || w.type === "weather" || w.type === "mirror" || w.type === "draw" || w.type === "music" || w.type === "worldmap" || w.type === "bluetooth" || w.type === "camera") {
+      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : w.type === "draw" ? "✏️" : w.type === "music" ? "🎵" : w.type === "worldmap" ? "🗺" : w.type === "bluetooth" ? "🎧" : w.type === "camera" ? "📷" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : w.type === "draw" ? "Tekenen" : w.type === "music" ? "Muziek" : w.type === "worldmap" ? "Kaart" : w.type === "bluetooth" ? "Bluetooth" : w.type === "camera" ? "Camera" : "Weer" }));
       inner.firstChild.style.fontSize = 40 * k + "px";
     } else if (!btn) {
       const accent = w.color || t.accent, shape = el("span", { className: w.type === "knob" ? "ring" : "bar" });
@@ -638,7 +638,7 @@ function renderInspector0() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
   if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
-  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm", draw:"Tekenen", music:"Muziek", worldmap:"Wereldkaart" }[w.type] }));
+  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm", draw:"Tekenen", music:"Muziek", worldmap:"Wereldkaart", bluetooth:"Bluetooth-oortjes", camera:"Lahoux-camera" }[w.type] }));
   if (!w.label_state) {
     const t = el("input", { value: w.label || "" });
     t.onchange = () => edit(() => w.label = t.value);
@@ -651,6 +651,17 @@ function renderInspector0() {
     mon.onchange = () => edit(() => w.monitor = Math.max(1, Math.min(8, +mon.value || 1)));
     box.append(field("Welke monitor van je pc", mon), range("Beelden per seconde", w.fps || 15, 5, 30, 1, v => w.fps = v));
     box.append(el("div", { className:"hint", textContent:"Het beeld wordt alleen verstuurd zolang dit tabblad open staat. Maak het widget niet groter dan nodig: groter = trager." }));
+  } else if (w.type === "bluetooth") {
+    box.append(el("div", { className:"hint", textContent:"Koppel Bluetooth-oortjes op de tablet zelf: Zoeken, dan tik je op je oortjes. Het pc-geluid gaat dan via de tablet naar de oortjes." }));
+  } else if (w.type === "camera") {
+    const ssid = el("input", { value:w.ssid || "Spotter_2264A-KG3384", placeholder:"Wifi-naam van de camera" });
+    ssid.onchange = () => edit(() => w.ssid = ssid.value.trim());
+    const pass = el("input", { type:"password", value:w.pass || "", placeholder:"Wifi-wachtwoord van de camera", autocomplete:"off" });
+    pass.onchange = () => edit(() => w.pass = pass.value);
+    const url = el("input", { value:w.url || "rtsp://192.168.11.123/1/h264major", placeholder:"rtsp://..." });
+    url.onchange = () => edit(() => w.url = url.value.trim());
+    box.append(field("Wifi-naam van de camera", ssid), field("Wifi-wachtwoord van de camera", pass), field("Adres van het beeld", url), range("Beelden per seconde", w.fps || 15, 5, 25, 1, v => w.fps = v));
+    box.append(el("div", { className:"hint", textContent:"De tablet verbindt zelf met het wifi van de camera en laat het beeld zien, ook buiten bereik van je pc. Het wachtwoord blijft op de tablet en in je profiel." }));
   } else if (w.type === "game") {
     box.append(el("div", { className:"hint", textContent:"Spelletje op de tablet. Tik erop om te spelen." }));
   } else if (w.ext) {

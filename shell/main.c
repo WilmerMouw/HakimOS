@@ -553,6 +553,14 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         extras_mirror(card, iw, ih, num(it, "monitor", 1), num(it, "fps", 15));
         return;
     }
+    if (!strcmp(w->type, "camera")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_camera(card, iw, ih, str(it, "ssid")[0] ? str(it, "ssid") : "Spotter_2264A-KG3384", str(it, "pass"),
+                      str(it, "url")[0] ? str(it, "url") : "rtsp://192.168.11.123/1/h264major", num(it, "fps", 15));
+        return;
+    }
     if (!strcmp(w->type, "bluetooth")) {
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);

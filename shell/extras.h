@@ -6,6 +6,7 @@
 void extras_reset(void);                                   /* before the UI is rebuilt */
 void extras_weather(lv_obj_t *card, int w, int h, const char *state_prefix);
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps);   /* PC screen on the tablet */
+void extras_camera(lv_obj_t *card, int w, int h, const char *ssid, const char *pass, const char *url, int fps);   /* Lahoux thermal camera */
 void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet);
 int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h);   /* where the monitor sits in the picture */
 void extras_draw(lv_obj_t *card, int w, int h);                             /* finger drawing on the PC */

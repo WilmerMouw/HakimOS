@@ -55,7 +55,17 @@ fn validate(p: &Value) -> Result<(), String> {
                         return Err("onbekend spelletje".into());
                     }
                 }
-                Some("mirror" | "draw" | "music" | "worldmap") => {}
+                Some("mirror" | "draw" | "music" | "worldmap" | "bluetooth") => {}
+                Some("camera") => {
+                    for k in ["ssid", "pass", "url"] {
+                        if w[k].as_str().is_some_and(|v| v.len() > 120 || v.contains(['\t', '\n'])) {
+                            return Err("camera-instelling is ongeldig of te lang".into());
+                        }
+                    }
+                    if w["url"].as_str().is_some_and(|u| !u.is_empty() && !u.starts_with("rtsp://")) {
+                        return Err("camera-adres moet met rtsp:// beginnen".into());
+                    }
+                }
                 Some("gauge" | "text" | "weather") => {
                     if w["state"].as_str().map(|a| a.is_empty() || a.len() >= 64).unwrap_or(true) {
                         return Err("state ontbreekt of is te lang".into());

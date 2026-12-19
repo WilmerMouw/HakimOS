@@ -26,8 +26,15 @@ jobs:
           make install
       - name: Build camd
         run: |
+          set +e
           arm-linux-gnueabihf-gcc -O2 -static -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -Wl,--gc-sections \
-            -Ishell -Iff/include shell/camd.c shell/wifi.c -Lff/lib -lavcodec -lavutil -lm -lpthread -o camd
+            -Ishell -Iff/include shell/camd.c shell/wifi.c -Lff/lib -lavcodec -lavutil -lm -lpthread -o camd > build.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            msg=$(grep -E "error|undefined|cannot|warning: " build.log | head -10 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error::$msg"
+            exit 1
+          fi
           arm-linux-gnueabihf-strip camd
           ls -l camd
           file camd
