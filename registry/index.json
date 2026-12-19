@@ -138,6 +138,27 @@
    "size": 1629
   },
   {
+   "id": "lahoux-camera",
+   "name": "Lahoux-camera",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Laat het beeld van een Lahoux Spotter (warmtebeeld) op de tablet zien. De tablet verbindt zelf met het wifi van de camera, dus je hoeft hem niet aan je pc te hebben: je kunt hem mee naar buiten nemen.",
+   "compat": ">=0.3",
+   "requires": "Tablet met werkende wifi (brcmfmac) en het programma camd. Een Lahoux Spotter-camera met wifi aan.",
+   "installguide": "Voeg de widget toe aan een tabblad, vul in het rechterpaneel het wifi-wachtwoord van de camera in en zet de wifi van de camera aan. De tablet heeft het programma camd en de wifi-modules op zijn opslag nodig (zie tools/bt/README.md).",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Eerste versie: verbindt met het camera-wifi, decodeert de H264-stream en toont hem op de tablet."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/lahoux-camera-1.0.0.zip",
+   "sha256": "7b65fb27ad532d822687359c4f45d59f106f266b1c5dbb8eab5344cd02de3a68",
+   "size": 708
+  },
+  {
    "id": "music",
    "name": "Muziek",
    "version": "1.0.0",

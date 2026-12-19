@@ -17,6 +17,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -74,6 +75,8 @@ static AVCodecContext *cc; static AVFrame *fr; static AVPacket *pkt;
 static uint8_t *au; static int au_len, au_cap; static uint32_t au_ts; static int au_have;
 static uint16_t *out565; static int OW, OH, RX, RY, RW, RH, FPS; static int *xmap; static int map_sw, map_sh;
 static long last_sent, shown;
+static uint8_t ps[1024]; static int ps_len;      /* SPS+PPS (Annex B), re-sent when we skip ahead to a keyframe */
+static int drop_mode;                           /* behind: skip everything until the next keyframe */
 
 static void au_add(const uint8_t *nal, int n) {
     if (au_len + n + 4 > au_cap) { au_cap = (au_len + n + 4) * 2; au = realloc(au, au_cap); }
@@ -120,6 +123,11 @@ static void on_rtp(const uint8_t *p, int n) {
     if (au_have && ts != au_ts) decode_au();
     au_ts = ts; au_have = 1;
     const uint8_t *d = p + hl; int dl = n - hl, t = d[0] & 31;
+    if (drop_mode) {
+        int nt = t == 28 && dl > 1 ? ((d[1] >> 7) ? (d[1] & 31) : 0) : t == 24 && dl > 3 ? (d[3] & 31) : t;
+        if (nt != 5) { au_len = 0; au_have = 0; return; }
+        drop_mode = 0; au_len = 0; au_have = 0; if (ps_len) { memcpy(au, ps, ps_len); au_len = ps_len; }
+    }
     if (t >= 1 && t <= 23) au_add(d, dl);
     else if (t == 24) { int o = 1; while (o + 2 <= dl) { int s = d[o] << 8 | d[o + 1]; o += 2; if (o + s > dl) break; au_add(d + o, s); o += s; } }
     else if (t == 28 && dl > 2) {
@@ -153,19 +161,21 @@ static int stream_once(const char *url) {
     char sess[80] = ""; char *s = strcasestr(resp, "Session:"); if (s) { s += 8; while (*s == ' ') s++; int k = 0; while (s[k] && s[k] != ';' && s[k] != '\r' && k < 70) k++; memcpy(sess, s, k); sess[k] = 0; }
     snprintf(req, sizeof req, "PLAY %s RTSP/1.0\r\nCSeq: %d\r\nSession: %s\r\nRange: npt=0.000-\r\n\r\n", base, rtsp_cseq++, sess);
     n = rtsp_txn(&R, req, resp, sizeof resp); if (n < 0 || !strstr(resp, " 200")) { status("camera weigert PLAY"); close(fd); return -1; }
-    status("beeld wordt geladen..."); au_have = 0; shown = 0; long t_ka = now_ms(), t_ok = now_ms(), t_fps = now_ms(); long fshown = 0; int err = 0;
+    ps_len = au_len < (int)sizeof ps ? au_len : 0; if (ps_len) memcpy(ps, au, ps_len);
+    status("beeld wordt geladen..."); drop_mode = 0; au_have = 0; shown = 0; long t_ka = now_ms(), t_ok = now_ms(), t_fps = now_ms(); long fshown = 0; int err = 0; long skipped = 0;
     while (!err) {
         int c = rd_byte(&R, 1000);
         if (c == -2) { if (now_ms() - t_ok > 8000) { status("geen beeld meer van de camera"); err = 1; } goto keep; }
         if (c < 0) { status("verbinding met de camera verbroken"); err = 1; break; }
         t_ok = now_ms();
+        { int pend = 0; if (!drop_mode && ioctl(fd, FIONREAD, &pend) == 0 && pend + (R.len - R.pos) > 120000) { drop_mode = 1; au_len = 0; au_have = 0; skipped++; } }
         if (c != '$') continue;                                    /* skip stray RTSP text */
         { uint8_t hd[3]; if (rd_exact(&R, hd, 3, 3000) < 0) { err = 1; break; } int len = hd[1] << 8 | hd[2]; static uint8_t pb[65536];
           if (rd_exact(&R, pb, len, 3000) < 0) { err = 1; break; } if (hd[0] == 0) { on_rtp(pb, len); } }
     keep:
         { struct pollfd pf = { cl, POLLIN | POLLRDHUP, 0 }; if (poll(&pf, 1, 0) > 0 && (pf.revents & (POLLIN | POLLHUP | POLLRDHUP | POLLERR))) { char b[64]; int k = recv(cl, b, sizeof b, MSG_DONTWAIT); if (k == 0 || (k < 0 && errno != EAGAIN)) { err = 2; break; } } }
         if (now_ms() - t_ka > 20000) { t_ka = now_ms(); snprintf(req, sizeof req, "GET_PARAMETER %s RTSP/1.0\r\nCSeq: %d\r\nSession: %s\r\n\r\n", base, rtsp_cseq++, sess); send_all(fd, req, strlen(req)); }
-        if (now_ms() - t_fps > 5000) { fprintf(stderr, "[camd] %.1f fps\n", (shown - fshown) * 1000.0 / (now_ms() - t_fps)); fshown = shown; t_fps = now_ms(); }
+        if (now_ms() - t_fps > 5000) { fprintf(stderr, "[camd] %.1f fps, ingehaald: %ld keer\n", (shown - fshown) * 1000.0 / (now_ms() - t_fps), skipped); fshown = shown; t_fps = now_ms(); }
     }
     snprintf(req, sizeof req, "TEARDOWN %s RTSP/1.0\r\nCSeq: %d\r\nSession: %s\r\n\r\n", base, rtsp_cseq++, sess); send(fd, req, strlen(req), MSG_NOSIGNAL);
     close(fd); return err == 2 ? 2 : -1;
@@ -194,7 +204,7 @@ static void serve_client(int fd) {
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264); if (!codec) { fprintf(stderr, "no h264 decoder\n"); return 1; }
-    cc = avcodec_alloc_context3(codec); cc->flags |= AV_CODEC_FLAG_LOW_DELAY; cc->flags2 |= AV_CODEC_FLAG2_FAST; cc->thread_count = 3; cc->thread_type = FF_THREAD_SLICE | FF_THREAD_FRAME;
+    cc = avcodec_alloc_context3(codec); cc->flags2 |= AV_CODEC_FLAG2_FAST; cc->thread_count = 3; cc->thread_type = FF_THREAD_FRAME; cc->skip_loop_filter = AVDISCARD_ALL;   /* frame threads: LOW_DELAY would force one core */
     if (avcodec_open2(cc, codec, NULL) < 0) { fprintf(stderr, "open failed\n"); return 1; }
     fr = av_frame_alloc(); pkt = av_packet_alloc();
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1; setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);

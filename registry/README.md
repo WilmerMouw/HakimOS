@@ -10,6 +10,7 @@ Installeer ze via Studio > Extensie-winkel.
 | [Tekenen op je pc-scherm](drawing.md) | 1.1.0 | Teken met je vinger op de tablet en zie het bovenop alles op je pc. Je hoofdmonitor staat als achtergrond op d |
 | [Equalizer](equalizer.md) | 1.0.0 | Equalizer-knoppen voor je hele pc-geluid (Windows heeft zelf geen equalizer en kan er ook niet per programma e |
 | [Willekeurig spel](game-launcher.md) | 1.0.0 | Kiest een willekeurig geïnstalleerd spel uit Steam of Epic Games en start het. |
+| [Lahoux-camera](lahoux-camera.md) | 1.0.0 | Laat het beeld van een Lahoux Spotter (warmtebeeld) op de tablet zien. De tablet verbindt zelf met het wifi va |
 | [Muziek](music.md) | 1.0.0 | Toont wat er op je pc speelt (Spotify, YouTube, enz.) met de albumcover als achtergrond, plus knoppen voor vor |
 | [PC Monitor](pc-monitor.md) | 1.1.0 | Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet. |
 | [Pomodoro](pomodoro.md) | 1.0.0 | Focusblokken en pauzes met pieptoon en statistieken van vandaag. |

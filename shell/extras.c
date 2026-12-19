@@ -1271,6 +1271,7 @@ void extras_profile(cJSON *profile, int sw, int sh) {
 void extras_page(int page) { hk_page = page; hk_apply_config(); }
 
 
+#ifndef _WIN32
 /* ------------------------------------------------ Bluetooth earbuds (talks to btaudiod on 127.0.0.1:8792) */
 #include <pthread.h>
 #include <netinet/in.h>
@@ -1367,6 +1368,10 @@ void extras_bluetooth(lv_obj_t *card, int w, int h) {
     b->t = lv_timer_create(bt_poll, 1000, b);
 }
 static void bt_reset(void) { if (BT) { if (BT->t) lv_timer_delete(BT->t); free(BT); BT = NULL; } }
+#else
+void extras_bluetooth(lv_obj_t *card, int w, int h) { (void)card; (void)w; (void)h; }
+static void bt_reset(void) {}
+#endif
 
 void extras_reset(void) {
     for (int i = 0; i < nGAMES; i++) { if (GAMES[i]->t) lv_timer_delete(GAMES[i]->t); free(GAMES[i]); GAMES[i] = NULL; }

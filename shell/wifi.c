@@ -182,7 +182,11 @@ int wifi_scan(wifi_ap *out, int max) {
 typedef struct { int status; int got; } conn_ctx;
 static void conn_cb(uint8_t cmd, struct nlattr *attrs, int alen, void *u) {
     conn_ctx *c = u; struct nlattr *a;
-    if (cmd == NL80211_CMD_CONNECT) { c->got = 1; c->status = 0; NLA_FOR(a, attrs, alen) if (a->nla_type == NL80211_ATTR_STATUS_CODE) c->status = *(uint16_t *)NLA_DATA(a); }
+    if (getenv("WIFI_DEBUG")) { fprintf(stderr, "[wifi] event cmd=%d attrs:", cmd); NLA_FOR(a, attrs, alen) fprintf(stderr, " %d", a->nla_type); fprintf(stderr, "\n"); }
+    if (cmd == NL80211_CMD_CONNECT) {
+        c->got = 1; c->status = 0;
+        NLA_FOR(a, attrs, alen) { if (a->nla_type == NL80211_ATTR_STATUS_CODE) c->status = *(uint16_t *)NLA_DATA(a); else if (a->nla_type == NL80211_ATTR_TIMED_OUT) c->status = 998; }
+    }
     else if (cmd == NL80211_CMD_DISCONNECT && !c->got) { c->got = 1; c->status = 999; }
 }
 int wifi_connect(const char *ssid, const char *pass, const char *ip) {
@@ -206,7 +210,9 @@ int wifi_connect(const char *ssid, const char *pass, const char *ip) {
     conn_ctx c = { 0, 0 }; time_t t0 = time(0);
     while (time(0) - t0 < 15 && !c.got) nl_recv(500, conn_cb, &c, 0);
     if (!c.got) { snprintf(errmsg, sizeof errmsg, "geen antwoord van het netwerk (fout wachtwoord?)"); return -5; }
-    if (c.status) { snprintf(errmsg, sizeof errmsg, c.status == 999 ? "verbinding geweigerd (fout wachtwoord?)" : "verbinden mislukt (code %d)", c.status); return -6; }
+    if (c.status) { snprintf(errmsg, sizeof errmsg, c.status == 999 || c.status == 998 ? "verbinding mislukt (fout wachtwoord?)" : "verbinden mislukt (code %d)", c.status); return -6; }
+    for (int i = 0; i < 20 && !wifi_connected(); i++) usleep(250000);        /* the link must really be up */
+    if (!wifi_connected()) { snprintf(errmsg, sizeof errmsg, "wifi-link kwam niet omhoog (fout wachtwoord?)"); return -7; }
     if (ip && *ip) if_ip("wlan0", ip, "255.255.255.0");
     return 0;
 }

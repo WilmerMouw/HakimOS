@@ -16,6 +16,10 @@ echo 200 > /sys/class/backlight/backlight/brightness
             insmod $W/cfg80211.ko; insmod $W/brcmutil.ko; insmod $W/brcmfmac.ko
             insmod $W/brcmfmac-cyw.ko; insmod $W/brcmfmac-wcc.ko; insmod $W/brcmfmac-bca.ko
         fi
+        # Thermal camera viewer (Wi-Fi + RTSP + H264 decoder, ~1.5 MB: lives on the data partition too)
+        if [ -f /mnt/tabdata/bt/camd ]; then
+            ( while true; do /mnt/tabdata/bt/camd > /tmp/camd.log 2>&1; sleep 3; done ) &
+        fi
         sleep 1
         while true; do /tabdeck/btaudiod > /tmp/btaudiod.log 2>&1; sleep 3; done
     fi

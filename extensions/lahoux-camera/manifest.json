@@ -1,0 +1,30 @@
+{
+  "id": "lahoux-camera",
+  "name": "Lahoux-camera",
+  "version": "1.0.0",
+  "author": "HakimOS",
+  "description": "Laat het beeld van een Lahoux Spotter (warmtebeeld) op de tablet zien. De tablet verbindt zelf met het wifi van de camera, dus je hoeft hem niet aan je pc te hebben: je kunt hem mee naar buiten nemen.",
+  "compat": ">=0.3",
+  "widgets": [
+    {
+      "id": "camera",
+      "name": "Lahoux-camera",
+      "type": "camera",
+      "state": "camera",
+      "label": "Camera",
+      "w": 12,
+      "h": 8,
+      "ssid": "Spotter_2264A-KG3384",
+      "url": "rtsp://192.168.11.123/1/h264major",
+      "fps": 15
+    }
+  ],
+  "installguide": "Voeg de widget toe aan een tabblad, vul in het rechterpaneel het wifi-wachtwoord van de camera in en zet de wifi van de camera aan. De tablet heeft het programma camd en de wifi-modules op zijn opslag nodig (zie tools/bt/README.md).",
+  "requires": "Tablet met werkende wifi (brcmfmac) en het programma camd. Een Lahoux Spotter-camera met wifi aan.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Eerste versie: verbindt met het camera-wifi, decodeert de H264-stream en toont hem op de tablet."
+    }
+  ]
+}
