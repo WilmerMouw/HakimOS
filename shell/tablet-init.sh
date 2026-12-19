@@ -10,6 +10,12 @@ echo 200 > /sys/class/backlight/backlight/brightness
         echo /mnt/tabdata/bt/fw > /sys/module/firmware_class/parameters/path
         for m in kpp ecc ecdh_generic bluetooth btbcm hci_uart; do insmod /mnt/tabdata/bt/$m.ko; done
         for m in hidp rfcomm bnep; do insmod /mnt/tabdata/bt/$m.ko; done
+        # Wi-Fi (same chip): vendor modules must be in place right after brcmfmac, before its firmware callback runs
+        if [ -f /mnt/tabdata/bt/wifi/brcmfmac.ko ]; then
+            W=/mnt/tabdata/bt/wifi
+            insmod $W/cfg80211.ko; insmod $W/brcmutil.ko; insmod $W/brcmfmac.ko
+            insmod $W/brcmfmac-cyw.ko; insmod $W/brcmfmac-wcc.ko; insmod $W/brcmfmac-bca.ko
+        fi
         sleep 1
         while true; do /tabdeck/btaudiod > /tmp/btaudiod.log 2>&1; sleep 3; done
     fi
