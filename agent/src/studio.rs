@@ -105,6 +105,18 @@ fn save_icon(png: &[u8]) -> Result<String, String> {
     Ok(id)
 }
 
+fn save_bg(png: &[u8]) -> Result<String, String> {
+    if png.len() > 3_500_000 || !png.starts_with(b"\x89PNG") {
+        return Err("achtergrond is te groot of geen PNG".into());
+    }
+    let hash = png.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let id = format!("{hash:016x}");
+    let path = crate::icon_path(&id).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(path, png).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
 fn header(req: &Request, name: &'static str) -> String {
     req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string()).unwrap_or_default()
 }
@@ -133,6 +145,10 @@ pub fn serve() {
                 },
                 (Method::Put, "/api/profile") => match body_of(&mut req, 60_000).and_then(|b| save(&String::from_utf8_lossy(&b))) {
                     Ok(()) => text(200, "ok"),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Post, "/api/bg") => match body_of(&mut req, 4_000_000).and_then(|b| save_bg(&b)) {
+                    Ok(id) => text(200, &id),
                     Err(e) => text(400, &e),
                 },
                 (Method::Post, "/api/icon") => match body_of(&mut req, 60_000).and_then(|b| save_icon(&b)) {

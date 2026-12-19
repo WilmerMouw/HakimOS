@@ -2,6 +2,7 @@ mod audio;
 mod ext;
 mod input;
 mod mirror;
+mod shutdown;
 mod overlay;
 mod studio;
 
@@ -217,6 +218,7 @@ fn main() {
     std::thread::spawn(studio::serve);
     std::thread::spawn(ext::manager);
     std::thread::spawn(mirror::serve);
+    shutdown::watch();
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || serve(stream));
     }
@@ -291,6 +293,22 @@ fn serve(stream: TcpStream) {
                                 break 'conn;
                             }
                             images_sent.push(id.to_string());
+                        }
+                        if let Some(id) = p["theme"]["bgImage"].as_str() {
+                            if !images_sent.iter().any(|s| s == id) {
+                                if let Some(data) = icon_path(id).and_then(|f| std::fs::read(f).ok()) {
+                                    use base64::Engine;
+                                    let b64 = base64::engine::general_purpose::STANDARD.encode(data);
+                                    let parts: Vec<&str> = b64.as_bytes().chunks(40_000).map(|c| std::str::from_utf8(c).unwrap()).collect();
+                                    for (i, part) in parts.iter().enumerate() {
+                                        let msg = json!({"type": "bgchunk", "id": id, "i": i, "n": parts.len(), "data": part}).to_string();
+                                        if ws.send(Message::Text(msg)).is_err() {
+                                            break 'conn;
+                                        }
+                                    }
+                                    images_sent.push(id.to_string());
+                                }
+                            }
                         }
                         let msg = json!({"type": "profile", "profile": p}).to_string();
                         if ws.send(Message::Text(msg)).is_err() {

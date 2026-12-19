@@ -549,6 +549,24 @@ function renderTheme() {
   f.append(field("Kaartstijl", select([["soft","Zacht (premium)"],["glass","Glas"],["neon","Neon"],["flat","Vlak"]], t.style || "soft", v => edit(() => set("style", v)))));
   f.append(checkbox("Animaties (indrukken, tabwissel)", t.anim !== false, on => set("anim", on)));
   f.append(range("Ronde hoeken", t.radius, 0, 48, 2, v => set("radius", v)));
+  f.append(range("Helderheid van de tablet", profile.brightness ?? 78, 5, 100, 5, v => profile.brightness = v));
+  const bgIn = el("input", { type:"file", accept:"image/*" });
+  bgIn.onchange = async () => {
+    try {
+      const img = await createImageBitmap(bgIn.files[0]);
+      const c = Object.assign(document.createElement("canvas"), { width:1280, height:800 }), g = c.getContext("2d");
+      const k = Math.max(1280 / img.width, 800 / img.height);           // fill the tablet, crop the rest
+      g.drawImage(img, (1280 - img.width * k) / 2, (800 - img.height * k) / 2, img.width * k, img.height * k);
+      g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, 0, 1280, 800);       // slightly dark so buttons stay readable
+      const blob = await new Promise(r => c.toBlob(r, "image/png"));
+      const r = await api("/api/bg", { method:"POST", body:blob });
+      if (!r.ok) throw new Error(await r.text());
+      const id = await r.text();
+      edit(() => set("bgImage", id));
+    } catch (e) { status("Achtergrond lukt niet: " + e.message, true); }
+  };
+  f.append(field("Achtergrondfoto (hele tablet)", bgIn));
+  if (t.bgImage) { const rm = el("button", { textContent:"Achtergrondfoto weghalen" }); rm.onclick = () => edit(() => { const n = { ...t }; delete n.bgImage; profile.theme = n; }); f.append(rm); }
   const pt = cur().theme, pbtn = el("button", { textContent: pt ? "Dit tabblad: eigen stijl weghalen" : "Dit tabblad een eigen stijl geven" });
   pbtn.onclick = () => edit(() => { if (cur().theme) delete cur().theme; else cur().theme = { bg:t.bg, card:t.card, accent:t.accent, text:t.text }; });
   f.append(pbtn);

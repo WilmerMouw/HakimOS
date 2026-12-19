@@ -31,6 +31,10 @@ typedef struct {
 static widget_t W[MAX_W]; static int nW;
 static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status, *tabstrip;
 static int nP, page, SW = 1280, SH = 800;
+static int screen_on = 1, bright = 78;       /* bright: percent of the backlight's range */
+#ifdef __linux__
+static void set_backlight(int on);
+#endif
 static uint32_t page_bg[MAX_P];
 static cJSON *values;
 
@@ -482,6 +486,12 @@ static void build_ui(cJSON *profile) {
     cJSON *snd = cJSON_GetObjectItem(profile, "sounds");
     int snd_on = !cJSON_IsFalse(cJSON_GetObjectItem(snd, "enabled"));
     sound_config(snd_on, num(snd, "volume", 50));
+    bright = num(profile, "brightness", 78);
+    if (bright < 0) bright = 0;
+    if (bright > 100) bright = 100;
+#ifdef __linux__
+    if (screen_on) set_backlight(1);
+#endif
 #ifdef __linux__
     if (!osd_unsent) sound_level = snd_on ? num(snd, "volume", 50) : 0;
 #endif
@@ -500,6 +510,18 @@ static void build_ui(cJSON *profile) {
     if (GAP > 60) GAP = 60;
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    {   /* wallpaper behind everything */
+        const char *bg = str(theme, "bgImage");
+        for (int i = 0; i < nI && *bg; i++) if (!strcmp(images[i].id, bg) && images[i].w > 0) {
+            lv_obj_t *im = lv_image_create(scr);
+            lv_image_set_src(im, &images[i].dsc);
+            lv_image_set_scale(im, SW * 256 / images[i].w);
+            lv_image_set_inner_align(im, LV_IMAGE_ALIGN_TOP_LEFT);
+            lv_obj_set_pos(im, 0, 0);
+            lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
+            break;
+        }
+    }
     int gap = GAP, bar = 64, status_w = 210;
     cJSON *list = cJSON_GetObjectItem(profile, "pages"), *p;
     int count = cJSON_GetArraySize(list);
@@ -589,10 +611,14 @@ static void ask_power_off(void) {
         lv_obj_add_event_cb(b, i ? power_off : close_dialog, LV_EVENT_CLICKED, NULL);
     }
 }
-static int screen_on = 1;
-static void set_screen(int on) {
+static void set_backlight(int on) {
+    char v[8];
+    int n = snprintf(v, sizeof v, "%d", on ? 10 + bright * 245 / 100 : 0);
     int fd = open("/sys/class/backlight/backlight/brightness", O_WRONLY);
-    if (fd >= 0) { write(fd, on ? "200" : "0", on ? 3 : 1); close(fd); }
+    if (fd >= 0) { write(fd, v, n); close(fd); }
+}
+static void set_screen(int on) {
+    set_backlight(on);
     screen_on = on;
 }
 
@@ -662,6 +688,15 @@ static void pump(int ms) {
                 shown = -1;
             } else if (m && !strcmp(str(m, "type"), "image")) {
                 add_image(str(m, "id"), str(m, "data"));
+            } else if (m && !strcmp(str(m, "type"), "bgchunk")) {
+                static char *acc; static size_t alen;
+                if (num(m, "i", 0) == 0) { free(acc); acc = NULL; alen = 0; }
+                const char *d = str(m, "data"); size_t dl = strlen(d);
+                char *na = realloc(acc, alen + dl + 1);
+                if (na) {
+                    acc = na; memcpy(acc + alen, d, dl); alen += dl; acc[alen] = 0;
+                    if (num(m, "i", 0) + 1 >= num(m, "n", 1)) { add_image(str(m, "id"), acc); free(acc); acc = NULL; alen = 0; }
+                }
             } else if (m && !strcmp(str(m, "type"), "cover")) {
                 extras_cover(str(m, "data"));
             } else if (m && !strcmp(str(m, "type"), "levels")) {
