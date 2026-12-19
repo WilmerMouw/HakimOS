@@ -104,6 +104,11 @@
   #screen[data-style=console] .w .ring::after { content:""; position:absolute; inset:14%; border-radius:50%; border:1px solid #0a0a0c; box-shadow:0 6px 12px #000a, 0 0 0 5px #15161a;
     background:linear-gradient(90deg, transparent 49%, #f4f4f6 49% 53%, transparent 53%) top/100% 50% no-repeat, linear-gradient(#9a9eaa, #25262b); }
   #screen[data-style=console] .w .meter { border:1px solid #2c2c32; background:repeating-linear-gradient(to top, transparent 0 6px, #050507 6px 8px), linear-gradient(to top,#1f4dff,#14b8ff,#1fd65f,#f6dd0b,#ff8a1c,#ff2b2b); }
+  #screen[data-style=console] { background:linear-gradient(#15161b, #07080a); box-shadow:inset 0 -3px 0 var(--accent), inset 0 -26px 30px -18px var(--accent); }
+  #screen[data-style=console] .w .ring::after { background:linear-gradient(90deg, transparent 49%, #f4f4f6 49% 53%, transparent 53%) top/100% 50% no-repeat, linear-gradient(#3b3d45, #0e0f12); }
+  #screen[data-style=console] .w .bar::after { background:repeating-linear-gradient(#050506 0 2px, transparent 2px 4px), linear-gradient(#4a4c55, #121316); }
+  #screen[data-style=console] .w.pad > div { border-radius:14px; border:2px solid color-mix(in srgb, var(--accent) 45%, #fff3); box-shadow:0 0 22px color-mix(in srgb, var(--accent) 35%, transparent);
+    background-image:none; background:linear-gradient(color-mix(in srgb, var(--accent) 46%, #0d0f15), color-mix(in srgb, var(--accent) 22%, #0d0f15)); }
   details.sec { background:linear-gradient(#17171b, #0e0e11); box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 6px 18px #0008; }
   /* ---- selected widget: settings bar along the bottom ---- */
   #inspector { position:fixed; left:0; right:0; bottom:0; z-index:20; max-height:44vh; overflow:auto; display:none; padding:12px 16px 16px;
@@ -447,7 +452,7 @@ function renderScreen() {
       if (!w.hideValue) inner.append(el("b", { textContent: w.type === "text" ? "tekst" : "70" + (w.unit ?? "%") }));
       if (w.meter) { const m = el("span", { className:"meter" }); Object.assign(m.style, { right:"9%", top:"28%", height:"48%", width:Math.max(5, 14 * k) + "px" }); inner.append(m); }
     }
-    const box = el("div", { className: "w" + (w === sel ? " sel" : "") }, inner, el("span", { className:"handle" }));
+    const box = el("div", { className: "w" + (w.type === "button" ? " pad" : "") + (w === sel ? " sel" : "") }, inner, el("span", { className:"handle" }));
     const place = () => Object.assign(box.style, { left:100*w.x/g.cols+"%", top:100*w.y/g.rows+"%", width:100*w.w/g.cols+"%", height:100*w.h/g.rows+"%" });
     place();
     box.onpointerdown = e => {

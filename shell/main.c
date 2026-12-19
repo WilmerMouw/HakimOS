@@ -342,13 +342,14 @@ static void knob_post(lv_event_t *e) {
     float ang = (a0 + sweep * (float)(v - mn) / (mx > mn ? mx - mn : 1)) * 3.14159265f / 180.0f;
     lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
     lv_area_t a = { (int32_t)(cx - r), (int32_t)(cy - r), (int32_t)(cx + r), (int32_t)(cy + r) };
+    int jog = R > 110;
     d.radius = LV_RADIUS_CIRCLE; d.bg_color = lv_color_hex(0x0a0a0c); d.border_width = 0;
     d.shadow_width = 16; d.shadow_offset_y = 6; d.shadow_color = lv_color_hex(0x000000); d.shadow_opa = 200;
     lv_draw_rect(layer, &d, &a);
     for (int i = 0; i < 36; i++) {                                  /* grip ribs round the rim */
         float t = i * 6.2831853f / 36.0f;
         lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
-        l.color = lv_color_hex(i % 2 ? 0x3a3c44 : 0x8c909c); l.width = 2;
+        l.color = lv_color_hex(jog ? (i % 2 ? 0x1b1c21 : 0x34353c) : (i % 2 ? 0x15161a : 0x2e3037)); l.width = 2;
         l.p1.x = cx + cosf(t) * r * 0.90f; l.p1.y = cy + sinf(t) * r * 0.90f;
         l.p2.x = cx + cosf(t) * r * 0.99f; l.p2.y = cy + sinf(t) * r * 0.99f;
         lv_draw_line(layer, &l);
@@ -356,14 +357,24 @@ static void knob_post(lv_event_t *e) {
     lv_draw_rect_dsc_init(&d);
     float r2 = r * 0.84f;
     lv_area_t b = { (int32_t)(cx - r2), (int32_t)(cy - r2), (int32_t)(cx + r2), (int32_t)(cy + r2) };
-    d.radius = LV_RADIUS_CIRCLE; d.bg_color = lv_color_hex(0x9a9eaa); d.bg_grad.dir = LV_GRAD_DIR_VER;
-    d.bg_grad.stops_count = 2; d.bg_grad.stops[0].color = lv_color_hex(0x9a9eaa); d.bg_grad.stops[0].frac = 0; d.bg_grad.stops[0].opa = LV_OPA_COVER; d.bg_grad.stops[1].opa = LV_OPA_COVER;
-    d.bg_grad.stops[1].color = lv_color_hex(0x25262b); d.bg_grad.stops[1].frac = 255;
+    d.radius = LV_RADIUS_CIRCLE; d.bg_color = lv_color_hex(jog ? 0xe3e5ea : 0x3b3d45); d.bg_grad.dir = LV_GRAD_DIR_VER;
+    d.bg_grad.stops_count = 2; d.bg_grad.stops[0].color = lv_color_hex(jog ? 0xe3e5ea : 0x3b3d45); d.bg_grad.stops[0].frac = 0; d.bg_grad.stops[0].opa = LV_OPA_COVER; d.bg_grad.stops[1].opa = LV_OPA_COVER;
+    d.bg_grad.stops[1].color = lv_color_hex(jog ? 0x80838d : 0x0e0f12); d.bg_grad.stops[1].frac = 255;
     d.border_width = 1; d.border_color = lv_color_hex(0x0a0a0c);
     lv_draw_rect(layer, &d, &b);
+    if (jog) {   /* red centre label like the platter of a turntable */
+        float r3 = r2 * 0.34f;
+        lv_draw_rect_dsc_t rd; lv_draw_rect_dsc_init(&rd);
+        lv_area_t ra = { (int32_t)(cx - r3 * 1.45f), (int32_t)(cy - r3 * 1.45f), (int32_t)(cx + r3 * 1.45f), (int32_t)(cy + r3 * 1.45f) };
+        rd.radius = LV_RADIUS_CIRCLE; rd.bg_color = lv_color_hex(0x15161a); rd.border_width = 0;
+        lv_draw_rect(layer, &rd, &ra);
+        lv_area_t rb = { (int32_t)(cx - r3), (int32_t)(cy - r3), (int32_t)(cx + r3), (int32_t)(cy + r3) };
+        rd.bg_color = lv_color_hex(0xe5452b);
+        lv_draw_rect(layer, &rd, &rb);
+    }
     lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
-    l.width = 4; l.color = lv_color_hex(0xf4f4f6); l.round_start = l.round_end = 1;
-    l.p1.x = cx + cosf(ang) * r2 * 0.30f; l.p1.y = cy + sinf(ang) * r2 * 0.30f;
+    l.width = 4; l.color = lv_color_hex(jog ? 0x15161a : 0xf4f4f6); l.round_start = l.round_end = 1;
+    l.p1.x = cx + cosf(ang) * r2 * (jog ? 0.55f : 0.30f); l.p1.y = cy + sinf(ang) * r2 * (jog ? 0.55f : 0.30f);
     l.p2.x = cx + cosf(ang) * r2 * 0.92f; l.p2.y = cy + sinf(ang) * r2 * 0.92f;
     lv_draw_line(layer, &l);
 }
@@ -429,10 +440,10 @@ static void fader_post(lv_event_t *e) {
     static const int off[] = { -10, -6, -2, 2, 6, 10 };
     for (int i = 0; i < 6; i++) {
         lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
-        l.width = 2; l.color = lv_color_hex(0x15161a);
+        l.width = 2; l.color = lv_color_hex(0x050506);
         l.p1.x = cx - 24; l.p2.x = cx + 24; l.p1.y = l.p2.y = cy + off[i];
         lv_draw_line(layer, &l);
-        l.width = 1; l.color = lv_color_hex(0x8f93a0);
+        l.width = 1; l.color = lv_color_hex(0x4a4c56);
         l.p1.y = l.p2.y = cy + off[i] + 2;
         lv_draw_line(layer, &l);
     }
@@ -485,25 +496,18 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     lv_obj_set_size(card, iw, ih);
     lv_obj_set_style_bg_color(card, lv_color_hex(w->bg), 0);
     skin(card, w->bg, accent, is_btn);
-    if (STYLE == 4 && is_btn) {   /* desk push-button: bright bevel line on top and a status LED that lights while pressed */
-        lv_obj_set_style_radius(card, RADIUS < 12 ? RADIUS : 12, 0);
-        lv_obj_t *hl = lv_obj_create(card);
-        lv_obj_remove_style_all(hl);
-        lv_obj_set_size(hl, LV_PCT(84), 2);
-        lv_obj_align(hl, LV_ALIGN_TOP_MID, 0, 3);
-        lv_obj_set_style_bg_color(hl, lv_color_hex(0xffffff), 0); lv_obj_set_style_bg_opa(hl, 46, 0); lv_obj_set_style_radius(hl, 1, 0);
-        lv_obj_remove_flag(hl, LV_OBJ_FLAG_CLICKABLE);
-        w->led = lv_obj_create(card);
-        lv_obj_remove_style_all(w->led);
-        lv_obj_set_size(w->led, 34, 6);
-        lv_obj_align(w->led, LV_ALIGN_TOP_MID, 0, 10);
-        lv_obj_set_style_radius(w->led, 3, 0);
-        lv_obj_set_style_bg_color(w->led, lv_color_hex(accent), 0); lv_obj_set_style_bg_opa(w->led, 70, 0);
-        lv_obj_set_style_shadow_color(w->led, lv_color_hex(accent), 0); lv_obj_set_style_shadow_width(w->led, 0, 0);
-        lv_obj_remove_flag(w->led, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(card, led_event, LV_EVENT_PRESSED, w);
-        lv_obj_add_event_cb(card, led_event, LV_EVENT_RELEASED, w);
-        lv_obj_add_event_cb(card, led_event, LV_EVENT_PRESS_LOST, w);
+    if (STYLE == 4 && is_btn) {   /* backlit rubber pad, like the performance pads of a DJ controller */
+        uint32_t dark = 0x0d0f15;
+        lv_obj_set_style_radius(card, RADIUS < 14 ? RADIUS : 14, 0);
+        lv_obj_set_style_bg_color(card, lv_color_hex(mix(accent, dark, 46)), 0);
+        lv_obj_set_style_bg_grad_color(card, lv_color_hex(mix(accent, dark, 22)), 0);
+        lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_border_width(card, 2, 0); lv_obj_set_style_border_color(card, lv_color_hex(mix(accent, 0xffffff, 70)), 0); lv_obj_set_style_border_opa(card, 110, 0);
+        lv_obj_set_style_shadow_width(card, 22, 0); lv_obj_set_style_shadow_offset_y(card, 0, 0);
+        lv_obj_set_style_shadow_color(card, lv_color_hex(accent), 0); lv_obj_set_style_shadow_opa(card, 80, 0);
+        lv_obj_set_style_bg_color(card, lv_color_hex(mix(accent, 0xffffff, 80)), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_grad_color(card, lv_color_hex(mix(accent, dark, 62)), LV_STATE_PRESSED);
+        lv_obj_set_style_shadow_width(card, 44, LV_STATE_PRESSED); lv_obj_set_style_shadow_opa(card, 220, LV_STATE_PRESSED);
     }
     w->label = text(card, str(it, "label"), font, is_btn ? COL_TEXT : COL_DIM);
     lv_label_set_long_mode(w->label, LV_LABEL_LONG_DOT);
@@ -620,11 +624,11 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
             lv_obj_set_style_bg_opa(w->obj, LV_OPA_COVER, LV_PART_MAIN);
             lv_obj_set_style_border_width(w->obj, 1, LV_PART_MAIN);
             lv_obj_set_style_border_color(w->obj, lv_color_hex(0x34343a), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(w->obj, 120, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_opa(w->obj, 70, LV_PART_INDICATOR);
             lv_obj_set_style_bg_grad_dir(w->obj, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
             lv_obj_set_style_bg_opa(w->obj, LV_OPA_COVER, LV_PART_KNOB);
-            lv_obj_set_style_bg_color(w->obj, lv_color_hex(0x8a8e99), LV_PART_KNOB);
-            lv_obj_set_style_bg_grad_color(w->obj, lv_color_hex(0x25262b), LV_PART_KNOB);
+            lv_obj_set_style_bg_color(w->obj, lv_color_hex(0x4a4c55), LV_PART_KNOB);
+            lv_obj_set_style_bg_grad_color(w->obj, lv_color_hex(0x121316), LV_PART_KNOB);
             lv_obj_set_style_bg_grad_dir(w->obj, LV_GRAD_DIR_VER, LV_PART_KNOB);
             lv_obj_set_style_radius(w->obj, 5, LV_PART_KNOB);
             lv_obj_set_style_border_width(w->obj, 1, LV_PART_KNOB);
@@ -758,6 +762,11 @@ static void build_ui(cJSON *profile) {
     if (GAP > 60) GAP = 60;
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    if (STYLE == 4) {   /* matte black desk surface with a glow along the bottom edge, like a controller's underlight */
+        lv_obj_set_style_bg_color(scr, lv_color_hex(mix(0xffffff, COL_BG, 7)), 0);
+        lv_obj_set_style_bg_grad_color(scr, lv_color_hex(mix(0x000000, COL_BG, 50)), 0);
+        lv_obj_set_style_bg_grad_dir(scr, LV_GRAD_DIR_VER, 0);
+    }
     {   /* wallpaper behind everything */
         const char *bg = str(theme, "bgImage");
         for (int i = 0; i < nI && *bg; i++) if (!strcmp(images[i].id, bg) && images[i].w > 0) {
@@ -769,6 +778,15 @@ static void build_ui(cJSON *profile) {
             lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
             break;
         }
+    }
+    if (STYLE == 4) {
+        lv_obj_t *gl = lv_obj_create(scr);
+        lv_obj_remove_style_all(gl);
+        lv_obj_set_size(gl, SW - 80, 4);
+        lv_obj_align(gl, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_set_style_bg_color(gl, lv_color_hex(COL_ACCENT), 0); lv_obj_set_style_bg_opa(gl, 220, 0); lv_obj_set_style_radius(gl, 2, 0);
+        lv_obj_set_style_shadow_color(gl, lv_color_hex(COL_ACCENT), 0); lv_obj_set_style_shadow_width(gl, 36, 0); lv_obj_set_style_shadow_opa(gl, 170, 0);
+        lv_obj_remove_flag(gl, LV_OBJ_FLAG_CLICKABLE);
     }
     int gap = GAP, bar = 64, status_w = 210;
     cJSON *list = cJSON_GetObjectItem(profile, "pages"), *p;

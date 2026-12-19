@@ -13,11 +13,18 @@ for l in sh(f"cat /proc/{pid}/maps").splitlines():
     if len(f) != 5 or f[1] != "rw-p" or hi - lo < size:
         continue
     mem = subprocess.check_output([adb, "exec-out", f"dd if=/proc/{pid}/mem bs=4096 skip={lo // 4096} count={(hi - lo) // 4096} 2>/dev/null"])
-    for px in (b"\x0d\x0b\x0b\xff", b"\x0d\x0b\x0b\x00", b"\x03\x02\x02\xff", b"\x03\x02\x02\x00", b"\x02\x02\x02\xff", b"\x02\x02\x02\x00", b"\x78\x14\x1e\xff"):
+    for px in (b"\x0d\x0b\x0b\xff", b"\x0d\x0b\x0b\x00", b"\x03\x02\x02\xff", b"\x03\x02\x02\x00", b"\x02\x02\x02\xff", b"\x02\x02\x02\x00", b"\x78\x14\x1e\xff") + tuple(bytes((b, g, g, a)) for g in range(24, 32) for b in range(24, 34) for a in (255, 0)):
         at = mem.find(px * (W * 6))
         if at >= 0 and at + size <= len(mem):
             raw = mem[at:at + size]
             break
+    if not raw:   # gradient background: look for a uniform first row whose next row is uniform too and nearly the same colour
+        for at in range(0, len(mem) - size, 4):
+            px = mem[at:at + 4]
+            if px[3] == 255 and px[0] < 80 and mem[at:at + 4 * W] == px * W and mem[at + 4 * W:at + 8 * W] == mem[at + 4 * W:at + 4 * W + 4] * W \
+               and abs(mem[at + 4 * W] - px[0]) <= 2 and mem[at + 4 * W * 6:at + 4 * W * 6 + 4 * W] == mem[at + 4 * W * 6:at + 4 * W * 6 + 4] * W:
+                raw = mem[at:at + size]
+                break
     if raw:
         break
 assert raw, "draw buffer not found"
