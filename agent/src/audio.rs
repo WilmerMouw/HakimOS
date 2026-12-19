@@ -46,6 +46,20 @@ mod imp {
         let v = endpoint(mic)?;
         unsafe {
             let m = v.GetMute().map_err(s)?.as_bool();
+            if mic {
+                // Programs like Discord may listen to another microphone than the default one, so every active
+                // microphone gets the same mute state.
+                let _ = device(eCapture);
+                if let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+                    if let Ok(list) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) {
+                        for i in 0..list.GetCount().unwrap_or(0) {
+                            if let Ok(ev) = list.Item(i).and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)) {
+                                let _ = ev.SetMute(!m, std::ptr::null());
+                            }
+                        }
+                    }
+                }
+            }
             v.SetMute(!m, std::ptr::null()).map_err(s)
         }
     }

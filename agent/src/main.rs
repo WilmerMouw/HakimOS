@@ -325,7 +325,11 @@ fn serve(stream: TcpStream) {
         }
         if Instant::now() >= next_levels {
             next_levels = Instant::now() + Duration::from_millis(50);
-            if widgets(&profile).any(|w| w["meter"].as_bool() == Some(true)) {
+            if widgets(&profile).any(|w| {
+                let st = w["state"].as_str().unwrap_or("");
+                let levelled = w["type"] == "slider" && (st == "volume" || st == "mic" || st.starts_with("app"));
+                w["meter"].as_bool() == Some(true) || (levelled && w["meter"].as_bool() != Some(false))
+            }) {
                 if meters.as_ref().map(|m| m.1.elapsed() > Duration::from_secs(1)).unwrap_or(true) {
                     meters = Some((audio::Meters::new(), Instant::now()));
                 }

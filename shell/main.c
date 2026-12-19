@@ -23,7 +23,8 @@
 typedef struct {
     lv_obj_t *obj, *card, *value, *label, *meter;
     uint32_t bg;
-    int target, shown;
+    int target, shown, peak;
+    uint32_t peak_at;
     char type[16], action[160], state[64], label_state[32], unit[12];
     int max;
     int step;
@@ -265,15 +266,90 @@ static lv_obj_t *make_icon(lv_obj_t *card, cJSON *it, int def_size, int max_size
     return l;
 }
 
-static lv_obj_t *make_meter(lv_obj_t *card, int w, int h) {
-    lv_obj_t *b = lv_bar_create(card);
-    lv_obj_set_size(b, w, h);
-    lv_obj_set_style_radius(b, 5, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 5, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x22c55e), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, 40, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x22c55e), LV_PART_INDICATOR);
+/* LED level meter like a mixing desk: coloured segments, blue at the bottom up to red, with a falling peak mark. */
+static uint32_t led_col(int k, int n) {
+    static const uint32_t stop[] = { 0x1f4dff, 0x14b8ff, 0x1fd65f, 0xf6dd0b, 0xff8a1c, 0xff2b2b };
+    int pos = k * 1000 / (n > 1 ? n - 1 : 1), seg = pos * 5 / 1000, t = (pos * 5 - seg * 1000) * 100 / 1000;
+    if (seg > 4) return stop[5];
+    return mix(stop[seg + 1], stop[seg], t);
+}
+static void meter_draw(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    widget_t *w = lv_obj_get_user_data(o);
+    if (!w) return;
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    int cw = lv_area_get_width(&c), ch = lv_area_get_height(&c), hor = cw > ch, pad = 4, gp = 2;
+    int len = (hor ? cw : ch) - 2 * pad;
+    int n = len / 9; if (n < 4) n = 4;
+    int sl = (len - (n - 1) * gp) / n; if (sl < 2) sl = 2;
+    int lit = (w->shown * n + 50) / 100, pk = (w->peak * n + 50) / 100;
+    for (int k = 0; k < n; k++) {
+        lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+        d.radius = 2; d.bg_color = lv_color_hex(led_col(k, n));
+        int on = k < lit || (k == pk - 1 && pk > lit);
+        d.bg_opa = on ? 255 : 38;
+        lv_area_t a;
+        if (hor) { a.x1 = c.x1 + pad + k * (sl + gp); a.x2 = a.x1 + sl - 1; a.y1 = c.y1 + pad; a.y2 = c.y2 - pad; }
+        else { a.y2 = c.y2 - pad - k * (sl + gp); a.y1 = a.y2 - sl + 1; a.x1 = c.x1 + pad; a.x2 = c.x2 - pad; }
+        lv_draw_rect(layer, &d, &a);
+    }
+}
+
+static lv_obj_t *make_meter(widget_t *w, lv_obj_t *card, int cw, int ch) {
+    lv_obj_t *b = lv_obj_create(card);
+    lv_obj_set_size(b, cw, ch);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x050507), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(0x2c2c32), 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_user_data(b, w);
+    lv_obj_add_event_cb(b, meter_draw, LV_EVENT_DRAW_MAIN, NULL);
     return b;
+}
+
+/* A real fader: scale marks beside the groove and a ribbed cap with a light centre line. */
+static void fader_pre(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    int h = lv_area_get_height(&c), cx = (c.x1 + c.x2) / 2;
+    for (int i = 0; i <= 20; i++) {
+        int y = c.y2 - h * i / 20, major = i % 5 == 0;
+        for (int side = -1; side <= 1; side += 2) {
+            lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
+            l.color = lv_color_hex(major ? 0xb4b7c2 : 0x6d707a); l.width = major ? 2 : 1;
+            int x0 = cx + side * 12, x1 = cx + side * (major ? 26 : 20);
+            l.p1.x = x0; l.p1.y = y; l.p2.x = x1; l.p2.y = y;
+            lv_draw_line(layer, &l);
+        }
+    }
+}
+static void fader_post(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    int h = lv_area_get_height(&c), cx = (c.x1 + c.x2) / 2;
+    int range = lv_slider_get_max_value(o) - lv_slider_get_min_value(o);
+    int cy = c.y2 - h * (lv_slider_get_value(o) - lv_slider_get_min_value(o)) / (range ? range : 1);
+    static const int off[] = { -10, -6, -2, 2, 6, 10 };
+    for (int i = 0; i < 6; i++) {
+        lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
+        l.width = 2; l.color = lv_color_hex(0x15161a);
+        l.p1.x = cx - 24; l.p2.x = cx + 24; l.p1.y = l.p2.y = cy + off[i];
+        lv_draw_line(layer, &l);
+        l.width = 1; l.color = lv_color_hex(0x8f93a0);
+        l.p1.y = l.p2.y = cy + off[i] + 2;
+        lv_draw_line(layer, &l);
+    }
+    lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
+    l.width = 3; l.color = lv_color_hex(0xf4f4f6);
+    l.p1.x = cx - 24; l.p2.x = cx + 24; l.p1.y = l.p2.y = cy;
+    lv_draw_line(layer, &l);
 }
 
 static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, int ah, int gap) {
@@ -294,7 +370,10 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     int is_btn = !strcmp(w->type, "button");
     int show_label = !cJSON_IsTrue(cJSON_GetObjectItem(it, "hideLabel"));
     int show_value = !cJSON_IsTrue(cJSON_GetObjectItem(it, "hideValue"));
-    int meter = !is_btn && cJSON_IsTrue(cJSON_GetObjectItem(it, "meter"));
+    cJSON *mf = cJSON_GetObjectItem(it, "meter");
+    const char *stt = str(it, "state");
+    int levelled = !strcmp(stt, "volume") || !strcmp(stt, "mic") || !strncmp(stt, "app", 3);
+    int meter = !is_btn && (cJSON_IsTrue(mf) || (levelled && !strcmp(w->type, "slider") && !cJSON_IsFalse(mf)));
     uint32_t accent = is_btn ? COL_ACCENT : color(it, "color", COL_ACCENT);
     w->bg = color(it, is_btn ? "color" : "bg", COL_CARD);
     const char *ts = str(it, "textSize");
@@ -383,7 +462,7 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     if (space < 30) space = 30;
 
     if (!strcmp(w->type, "slider")) {
-        int flat = iw > ih * 13 / 10;
+        int flat = iw > ih * 13 / 10, fader = 0;
         w->obj = lv_slider_create(card);
         if (flat) {
             int th = space - (meter ? 20 : 0);
@@ -393,17 +472,21 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
             lv_obj_set_size(w->obj, iw - 40, th);
             lv_obj_align(w->obj, LV_ALIGN_TOP_MID, 0, y0);
             if (meter) {
-                w->meter = make_meter(card, iw - 40, 10);
+                w->meter = make_meter(w, card, iw - 40, 12);
                 lv_obj_align(w->meter, LV_ALIGN_TOP_MID, 0, y0 + th + 10);
             }
         } else {
-            int tw = iw * 2 / 5, mw = meter ? (iw > 150 ? 16 : 10) : 0, mg = meter ? 10 : 0;
-            if (tw > iw - mw - mg - 16) tw = iw - mw - mg - 16;
-            lv_obj_set_size(w->obj, tw, space);
-            lv_obj_align(w->obj, LV_ALIGN_TOP_MID, -(mw + mg) / 2, top);
+            /* vertical fader: slim groove, wide cap, LED meter beside it */
+            int capw = iw > 170 ? 56 : 44, mw = meter ? (iw > 170 ? 30 : 22) : 0, mg = meter ? 12 : 0;
+            if (capw + mg + mw > iw - 10) capw = iw - 10 - mg - mw;
+            if (capw < 30) capw = 30;
+            fader = capw;
+            int total = capw + mg + mw;
+            lv_obj_set_size(w->obj, 12, space - 30 > 40 ? space - 30 : 40);
+            lv_obj_align(w->obj, LV_ALIGN_TOP_MID, -total / 2 + capw / 2, top + 15);
             if (meter) {
-                w->meter = make_meter(card, mw, space);
-                lv_obj_align(w->meter, LV_ALIGN_TOP_MID, tw / 2 + mg / 2, top);
+                w->meter = make_meter(w, card, mw, space);
+                lv_obj_align(w->meter, LV_ALIGN_TOP_MID, total / 2 - mw / 2, top);
             }
         }
         lv_obj_set_style_radius(w->obj, RADIUS < 16 ? RADIUS : 16, LV_PART_MAIN);
@@ -412,6 +495,33 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_MAIN);
         lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_INDICATOR);
         lv_obj_set_ext_click_area(w->obj, iw / 6);
+        if (fader) {
+            int pw = (fader - 12) / 2;
+            lv_obj_set_style_radius(w->obj, 6, LV_PART_MAIN);
+            lv_obj_set_style_bg_color(w->obj, lv_color_hex(0x040405), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(w->obj, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(w->obj, 1, LV_PART_MAIN);
+            lv_obj_set_style_border_color(w->obj, lv_color_hex(0x34343a), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(w->obj, 120, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_grad_dir(w->obj, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_opa(w->obj, LV_OPA_COVER, LV_PART_KNOB);
+            lv_obj_set_style_bg_color(w->obj, lv_color_hex(0x8a8e99), LV_PART_KNOB);
+            lv_obj_set_style_bg_grad_color(w->obj, lv_color_hex(0x25262b), LV_PART_KNOB);
+            lv_obj_set_style_bg_grad_dir(w->obj, LV_GRAD_DIR_VER, LV_PART_KNOB);
+            lv_obj_set_style_radius(w->obj, 5, LV_PART_KNOB);
+            lv_obj_set_style_border_width(w->obj, 1, LV_PART_KNOB);
+            lv_obj_set_style_border_color(w->obj, lv_color_hex(0x0a0a0c), LV_PART_KNOB);
+            lv_obj_set_style_shadow_width(w->obj, 14, LV_PART_KNOB);
+            lv_obj_set_style_shadow_offset_y(w->obj, 5, LV_PART_KNOB);
+            lv_obj_set_style_shadow_opa(w->obj, 200, LV_PART_KNOB);
+            lv_obj_set_style_shadow_color(w->obj, lv_color_hex(0x000000), LV_PART_KNOB);
+            lv_obj_set_style_pad_left(w->obj, pw, LV_PART_KNOB);
+            lv_obj_set_style_pad_right(w->obj, pw, LV_PART_KNOB);
+            lv_obj_set_style_pad_top(w->obj, 9, LV_PART_KNOB);
+            lv_obj_set_style_pad_bottom(w->obj, 9, LV_PART_KNOB);
+            lv_obj_add_event_cb(w->obj, fader_pre, LV_EVENT_DRAW_MAIN_BEGIN, NULL);
+            lv_obj_add_event_cb(w->obj, fader_post, LV_EVENT_DRAW_POST, NULL);
+        }
         lv_obj_align(w->value, LV_ALIGN_BOTTOM_MID, 0, -12);
     } else if (!strcmp(w->type, "gauge") || !strcmp(w->type, "text")) {
         lv_obj_set_style_text_font(w->value, ih < 150 ? &lv_font_montserrat_28 : &lv_font_montserrat_48, 0);
@@ -448,7 +558,7 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         lv_obj_set_style_bg_color(w->obj, lv_color_hex(COL_TEXT), LV_PART_KNOB);
         lv_obj_align_to(w->value, w->obj, LV_ALIGN_CENTER, -30, 0);
         if (meter) {
-            w->meter = make_meter(card, 16, avail_h - 20);
+            w->meter = make_meter(w, card, 20, avail_h - 20);
             lv_obj_align(w->meter, LV_ALIGN_TOP_RIGHT, -16, top + 10);
         }
     }
@@ -467,10 +577,13 @@ static void animate_meters(void) {
         if (!w->meter) continue;
         int next = w->target > w->shown ? w->target : w->shown - 6;
         if (next < w->target) next = w->target;
-        if (next == w->shown) continue;
-        w->shown = next;
-        lv_bar_set_value(w->meter, next, LV_ANIM_OFF);
-        lv_obj_set_style_bg_color(w->meter, lv_color_hex(next > 92 ? COL_ALERT : next > 78 ? 0xeab308 : 0x22c55e), LV_PART_INDICATOR);
+        int pk = w->peak;
+        if (next >= pk) { pk = next; w->peak_at = lv_tick_get(); }
+        else if (lv_tick_elaps(w->peak_at) > 700) pk -= 3;
+        if (pk < next) pk = next;
+        if (next == w->shown && pk == w->peak) continue;
+        w->shown = next; w->peak = pk;
+        lv_obj_invalidate(w->meter);
     }
 }
 

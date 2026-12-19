@@ -94,6 +94,14 @@
   #screen[data-style=soft] .w > div { background-image:linear-gradient(rgba(255,255,255,.08), rgba(0,0,0,.2)); border:1px solid rgba(255,255,255,.09); box-shadow:0 8px 22px rgba(0,0,0,.45); }
   #screen[data-style=glass] .w > div { opacity:.92; background-image:linear-gradient(rgba(255,255,255,.14), rgba(255,255,255,.03)); border:1px solid rgba(255,255,255,.22); box-shadow:0 6px 16px rgba(0,0,0,.3); backdrop-filter:blur(8px); }
   #screen[data-style=neon] .w > div { border:2px solid var(--t-acc); box-shadow:0 0 16px color-mix(in srgb, var(--t-acc) 55%, transparent); }
+  /* ---- selected widget: settings bar along the bottom ---- */
+  #inspector { position:fixed; left:0; right:0; bottom:0; z-index:20; max-height:44vh; overflow:auto; display:none; padding:12px 16px 16px;
+    grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:10px; align-items:start;
+    background:color-mix(in srgb, var(--bg) 92%, #000); border-top:1px solid var(--accent); box-shadow:0 -12px 40px #000a; }
+  body.insp-open #inspector { display:grid; }
+  body.insp-open main { padding-bottom:46vh; }
+  #inspector > h2 { grid-column:1 / -1; margin:0; }
+  #inspector > .hint { grid-column:1 / -1; }
   /* ---- responsive ---- */
   @media (max-width:1320px) { body { grid-template-columns:290px 1fr 290px; } main { padding:16px; } }
   @media (max-width:1040px) {
@@ -145,6 +153,8 @@
   <details class="sec" data-k="devs"><summary>Gekoppelde tablets</summary><div class="sec-body"><div id="devList"></div></div></details>
 </aside>
 
+<div id="inspector"></div>
+
 <main>
   <div id="head"><b>HakimOS Studio</b></div>
   <div id="tablet"><div id="screen"></div></div>
@@ -152,7 +162,7 @@
 </main>
 
 <aside id="right">
-  <div id="inspector" style="display:contents"></div>
+  
   <details class="sec" data-k="add" open><summary>Toevoegen</summary><div class="sec-body">
     <div class="row"><button data-add="button">Knop</button><button data-add="slider">Slider</button><button data-add="knob">Draaiknop</button></div>
   </div></details>
@@ -596,7 +606,7 @@ function fold(box, closed = []) {
     } else (body || box).append(k);
   }
 }
-function renderInspector() { renderInspector0(); fold($("#inspector"), ["Pictogram", "Uiterlijk", "Geluidsniveau"]); }
+function renderInspector() { document.body.classList.toggle("insp-open", !!sel); renderInspector0(); fold($("#inspector"), ["Pictogram", "Uiterlijk", "Geluidsniveau"]); }
 function renderInspector0() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
@@ -750,6 +760,12 @@ document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dat
 $("#undo").onclick = undo;
 $("#audioIgnore").onchange = e => edit(() => { profile.audio = { ...profile.audio, ignore:e.target.value.split(",").map(x => x.trim()).filter(Boolean) }; });
 document.addEventListener("keydown", e => {
+  if (e.key === "Delete" && sel && !e.target.matches("input, select, textarea")) {
+    e.preventDefault(); const w = sel;
+    edit(() => { cur().widgets.splice(cur().widgets.indexOf(w), 1); sel = null; });
+    return;
+  }
+  if (e.key === "Escape" && sel && !e.target.matches("input, select, textarea")) { sel = null; render(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undo(); }
 });
 $("#addPage").onclick = () => {
