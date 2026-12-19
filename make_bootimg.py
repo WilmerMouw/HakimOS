@@ -38,6 +38,7 @@ def add(name, mode, data):
     entries.append([[900000 + len(entries), mode, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], name, data])
 add("tabdeck", 0o40755, b"")
 add("tabdeck/tabdeck", 0o100755, (root / "build/tabdeck-shell-arm").read_bytes())
+add("tabdeck/btaudiod", 0o100755, (root / "build/btaudiod").read_bytes())
 add("tabdeck/profile.json", 0o100644, (root / "profiles/default.json").read_bytes())
 add("tabdeck/init.sh", 0o100755, (root / "shell/tablet-init.sh").read_bytes().replace(b"\r", b""))
 

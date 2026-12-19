@@ -553,6 +553,13 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         extras_mirror(card, iw, ih, num(it, "monitor", 1), num(it, "fps", 15));
         return;
     }
+    if (!strcmp(w->type, "bluetooth")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        extras_bluetooth(card, iw, ih);
+        return;
+    }
     if (!strcmp(w->type, "game")) {
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);

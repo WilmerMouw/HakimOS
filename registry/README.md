@@ -4,6 +4,7 @@ Installeer ze via Studio > Extensie-winkel.
 
 | Extensie | Versie | Omschrijving |
 |---|---|---|
+| [Bluetooth-oortjes](bluetooth-audio.md) | 1.0.0 | Koppel Bluetooth-oortjes of een speaker aan de tablet en laat het geluid van je pc erop afspelen. De tablet st |
 | [Agenda](calendar.md) | 1.0.0 | Komende afspraken uit elke agenda met een ICS-link: Apple (iCloud, 'openbare agenda'), Samsung/Google ('geheim |
 | [Downloads](downloads.md) | 1.0.0 | Toont wat Steam, Epic Games en je Downloads-map aan het binnenhalen zijn. Pauzeren, hervatten en prioriteit aa |
 | [Tekenen op je pc-scherm](drawing.md) | 1.1.0 | Teken met je vinger op de tablet en zie het bovenop alles op je pc. Je hoofdmonitor staat als achtergrond op d |

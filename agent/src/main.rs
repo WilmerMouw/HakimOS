@@ -2,6 +2,7 @@ mod audio;
 mod ext;
 mod input;
 mod mirror;
+mod pcmstream;
 mod shutdown;
 mod overlay;
 mod studio;
@@ -218,6 +219,7 @@ fn main() {
     std::thread::spawn(studio::serve);
     std::thread::spawn(ext::manager);
     std::thread::spawn(mirror::serve);
+    std::thread::spawn(pcmstream::serve);
     shutdown::watch();
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || serve(stream));
@@ -231,9 +233,11 @@ fn usb_link(port: String) {
     let adb = bundled.filter(|p| p.exists()).unwrap_or(name.into());
     let spec = format!("tcp:{port}");
     let video = format!("tcp:{}", mirror::port());
+    let pcm = format!("tcp:{}", pcmstream::PORT);
     loop {
         let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &video, &video]).output();
+        let _ = std::process::Command::new(&adb).args(["reverse", &pcm, &pcm]).output();
         std::thread::sleep(Duration::from_secs(3));
     }
 }

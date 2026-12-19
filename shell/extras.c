@@ -1248,6 +1248,103 @@ void extras_profile(cJSON *profile, int sw, int sh) {
 
 void extras_page(int page) { hk_page = page; hk_apply_config(); }
 
+
+/* ------------------------------------------------ Bluetooth earbuds (talks to btaudiod on 127.0.0.1:8792) */
+#include <pthread.h>
+#include <netinet/in.h>
+#include <sys/time.h>
+
+typedef struct { lv_obj_t *card, *title, *status, *list, *hint; lv_timer_t *t; char snap[2048]; int w, h; } bt_t;
+static bt_t *BT;
+static volatile int bt_busy;
+static char bt_note[96];
+
+static int bt_cmd(const char *cmd, char *out, int max, int wait_s) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = { 0 }; a.sin_family = AF_INET; a.sin_port = htons(8792); a.sin_addr.s_addr = htonl(0x7f000001);
+    struct timeval tv = { wait_s, 0 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    if (connect(s, (struct sockaddr *)&a, sizeof a) < 0) { close(s); if (out) out[0] = 0; return -1; }
+    char l[160]; snprintf(l, sizeof l, "%s\n", cmd); if (write(s, l, strlen(l)) < 0) { close(s); return -1; }
+    int n = 0; while (out && n < max - 1) { int r = read(s, out + n, max - 1 - n); if (r <= 0) break; n += r; }
+    if (out) out[n] = 0; close(s); return n;
+}
+static void *bt_worker(void *arg) {         /* "pair <addr> <type>" then "play <addr>", off the UI thread */
+    char *c = arg, a[24] = "", type[4] = "0", paired[4] = "0"; char buf[64];
+    sscanf(c, "%23s %3s %3s", a, type, paired);
+    if (paired[0] != '1') {
+        snprintf(bt_note, sizeof bt_note, "Koppelen...");
+        char cmd[96]; snprintf(cmd, sizeof cmd, "pair %s %s", a, type);
+        bt_cmd(cmd, buf, sizeof buf, 40);
+        if (strncmp(buf, "OK", 2)) { snprintf(bt_note, sizeof bt_note, "Koppelen mislukt. Zet de oortjes in koppelmodus."); free(c); bt_busy = 0; return NULL; }
+    }
+    snprintf(bt_note, sizeof bt_note, "Verbinden...");
+    char cmd[64]; snprintf(cmd, sizeof cmd, "play %s", a); bt_cmd(cmd, buf, sizeof buf, 5);
+    bt_note[0] = 0; free(c); bt_busy = 0; return NULL;
+}
+static void bt_run(const char *args) {
+    if (bt_busy) return;
+    bt_busy = 1; pthread_t t; char *c = strdup(args);
+    if (pthread_create(&t, NULL, bt_worker, c)) { free(c); bt_busy = 0; return; }
+    pthread_detach(t);
+}
+static void bt_row_cb(lv_event_t *e) { bt_run((const char *)lv_event_get_user_data(e)); }
+static void bt_scan_cb(lv_event_t *e) { (void)e; char b[32]; bt_cmd("scan", b, sizeof b, 2); }
+static void bt_stop_cb(lv_event_t *e) { (void)e; char b[32]; bt_cmd("stop", b, sizeof b, 3); }
+
+static lv_obj_t *bt_button(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, int w) {
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, w, 46);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x2b3a67), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = label(b, txt, &lv_font_montserrat_16, 0xffffff); lv_obj_center(l);
+    return b;
+}
+static void bt_poll(lv_timer_t *t) {
+    bt_t *b = lv_timer_get_user_data(t);
+    if (!visible(b->card)) return;
+    if (bt_busy) { lv_label_set_text(b->status, bt_note[0] ? bt_note : "Bezig..."); return; }
+    char buf[2400], st[160];
+    if (bt_cmd("list", buf, sizeof buf, 1) < 0) { lv_label_set_text(b->status, "Bluetooth-dienst draait niet"); return; }
+    if (bt_cmd("status", st, sizeof st, 1) > 0) { char *nl = strchr(st, '\n'); if (nl) *nl = 0; lv_label_set_text(b->status, !strncmp(st, "STATUS ", 7) ? st + 7 : st); }
+    if (!strcmp(buf, b->snap)) return;
+    snprintf(b->snap, sizeof b->snap, "%s", buf);
+    lv_obj_clean(b->list);
+    int shown = 0;
+    for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
+        char a[24], name[64]; int type, rssi, audio, paired;
+        if (sscanf(line, "DEV %23s %d %d %d %d %63[^\n]", a, &type, &rssi, &audio, &paired, name) != 6) continue;
+        if (!(type == 0 && (audio || paired))) continue;          /* earbuds and speakers are classic Bluetooth audio devices */
+        char *args = malloc(40); snprintf(args, 40, "%s %d %d", a, type, paired);
+        lv_obj_t *r = lv_button_create(b->list);
+        lv_obj_set_size(r, lv_pct(100), 54); lv_obj_set_style_radius(r, 12, 0);
+        lv_obj_set_style_bg_color(r, lv_color_hex(paired ? 0x1d3b2a : 0x222a40), 0);
+        lv_obj_add_event_cb(r, bt_row_cb, LV_EVENT_CLICKED, args);
+        char tx[120]; snprintf(tx, sizeof tx, "%s%s", strcmp(name, "-") ? name : a, paired ? "   (gekoppeld)" : "");
+        lv_obj_t *l = label(r, tx, &lv_font_montserrat_16, 0xffffff); lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+        shown++;
+    }
+    if (shown) lv_obj_add_flag(b->hint, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(b->hint, LV_OBJ_FLAG_HIDDEN);
+}
+void extras_bluetooth(lv_obj_t *card, int w, int h) {
+    if (BT || w < 200 || h < 200) return;
+    bt_t *b = calloc(1, sizeof *b); BT = b; b->card = card; b->w = w; b->h = h;
+    lv_obj_set_style_pad_all(card, 14, 0);
+    b->title = label(card, "Bluetooth-oortjes", &lv_font_montserrat_20, 0xffffff); lv_obj_set_pos(b->title, 0, 0);
+    lv_obj_t *bs = bt_button(card, "Zoeken", bt_scan_cb, 110); lv_obj_align(bs, LV_ALIGN_TOP_RIGHT, -120, -6);
+    lv_obj_t *bx = bt_button(card, "Stop", bt_stop_cb, 100); lv_obj_align(bx, LV_ALIGN_TOP_RIGHT, 0, -6);
+    b->status = label(card, "...", &lv_font_montserrat_14, 0xc7c7cc); lv_obj_set_pos(b->status, 0, 34);
+    lv_label_set_long_mode(b->status, LV_LABEL_LONG_DOT); lv_obj_set_width(b->status, w - 40);
+    b->list = lv_obj_create(card);
+    lv_obj_set_size(b->list, w - 28, h - 100); lv_obj_set_pos(b->list, 0, 64);
+    lv_obj_set_style_bg_opa(b->list, 0, 0); lv_obj_set_style_border_width(b->list, 0, 0); lv_obj_set_style_pad_all(b->list, 0, 0);
+    lv_obj_set_flex_flow(b->list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(b->list, 8, 0);
+    b->hint = label(card, "Zet je oortjes in koppelmodus en druk op Zoeken.\nTik daarna op je oortjes om te koppelen en af te spelen.\nHet geluid van je pc gaat dan naar de oortjes.", &lv_font_montserrat_14, 0x8b8b94);
+    lv_obj_set_pos(b->hint, 0, 90); lv_label_set_long_mode(b->hint, LV_LABEL_LONG_WRAP); lv_obj_set_width(b->hint, w - 40);
+    b->t = lv_timer_create(bt_poll, 1000, b);
+}
+static void bt_reset(void) { if (BT) { if (BT->t) lv_timer_delete(BT->t); free(BT); BT = NULL; } }
+
 void extras_reset(void) {
     for (int i = 0; i < nGAMES; i++) { if (GAMES[i]->t) lv_timer_delete(GAMES[i]->t); free(GAMES[i]); GAMES[i] = NULL; }
     nGAMES = 0;
@@ -1257,6 +1354,7 @@ void extras_reset(void) {
     draw_reset();
     music_reset();
     map_reset();
+    bt_reset();
 }
 
 void extras_tick(void) {

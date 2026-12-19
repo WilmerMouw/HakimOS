@@ -1,0 +1,27 @@
+{
+  "id": "bluetooth-audio",
+  "name": "Bluetooth-oortjes",
+  "version": "1.0.0",
+  "author": "HakimOS",
+  "description": "Koppel Bluetooth-oortjes of een speaker aan de tablet en laat het geluid van je pc erop afspelen. De tablet stuurt het pc-geluid (via USB) door naar de oortjes. Er zit een merkbare vertraging in (ongeveer een kwart seconde): prima voor muziek en video met audiovertraging, niet voor spellen.",
+  "compat": ">=0.3",
+  "widgets": [
+    {
+      "id": "oortjes",
+      "name": "Bluetooth-oortjes",
+      "type": "bluetooth",
+      "state": "bluetooth",
+      "label": "Bluetooth",
+      "w": 6,
+      "h": 8
+    }
+  ],
+  "installguide": "Voeg de widget toe aan een tabblad. Zet je oortjes in koppelmodus, druk op Zoeken en tik op de oortjes. Eenmalig: de tablet heeft Bluetooth-modules op zijn opslag nodig (zie tools/bt/README.md).",
+  "requires": "Tablet met USB-verbinding en de Bluetooth-modules (tools/bt). Oortjes met gewone Bluetooth-audio (A2DP/SBC), zoals AirPods.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Eerste versie: zoeken, koppelen en pc-geluid afspelen naar oortjes."
+    }
+  ]
+}

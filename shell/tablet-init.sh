@@ -10,6 +10,8 @@ echo 200 > /sys/class/backlight/backlight/brightness
         echo /mnt/tabdata/bt/fw > /sys/module/firmware_class/parameters/path
         for m in kpp ecc ecdh_generic bluetooth btbcm hci_uart; do insmod /mnt/tabdata/bt/$m.ko; done
         for m in hidp rfcomm bnep; do insmod /mnt/tabdata/bt/$m.ko; done
+        sleep 1
+        while true; do /tabdeck/btaudiod > /tmp/btaudiod.log 2>&1; sleep 3; done
     fi
 ) > /tmp/bt-init.log 2>&1 &
 while true; do
