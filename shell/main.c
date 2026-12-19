@@ -5,6 +5,7 @@
 #include "ws.h"
 #include "sound.h"
 #include "extras.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,7 @@
 #define MAX_W 128
 #define MAX_P 16
 typedef struct {
-    lv_obj_t *obj, *card, *value, *label, *meter;
+    lv_obj_t *obj, *card, *value, *label, *meter, *led;
     uint32_t bg;
     int target, shown, peak;
     uint32_t peak_at;
@@ -41,7 +42,7 @@ static cJSON *values;
 
 /* Theme colours; replaced by the profile's "theme" on every rebuild. */
 static uint32_t COL_BG, COL_CARD, COL_TEXT, COL_DIM, COL_ACCENT;
-static int RADIUS, GAP, STYLE = 1, ANIM = 1;   /* STYLE: 0 flat, 1 soft, 2 glass, 3 neon */
+static int RADIUS, GAP, STYLE = 4, ANIM = 1;   /* STYLE: 0 flat, 1 soft, 2 glass, 3 neon, 4 console (mixing desk) */
 #define COL_ALERT  0xdc2626
 
 static const struct { const char *name, *symbol; } ICONS[] = {
@@ -206,7 +207,7 @@ static void skin_init(void) {
 static void skin_colors(lv_obj_t *o, uint32_t base, int active, uint32_t accent) {
     uint32_t top = active ? accent : base;
     if (STYLE == 0) { lv_obj_set_style_bg_color(o, lv_color_hex(top), 0); lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0); return; }
-    uint32_t hi = mix(0xffffff, top, STYLE == 2 ? 14 : 10), lo = mix(0x000000, top, STYLE == 3 ? 0 : 20);
+    uint32_t hi = mix(0xffffff, top, STYLE == 2 ? 14 : STYLE == 4 ? 7 : 10), lo = mix(0x000000, top, STYLE == 3 ? 0 : STYLE == 4 ? 55 : 20);
     if (STYLE == 3) { lv_obj_set_style_bg_color(o, lv_color_hex(top), 0); lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0); return; }
     lv_obj_set_style_bg_color(o, lv_color_hex(hi), 0);
     lv_obj_set_style_bg_grad_color(o, lv_color_hex(lo), 0);
@@ -216,6 +217,12 @@ static void skin(lv_obj_t *o, uint32_t base, uint32_t accent, int pressable) {
     skin_init();
     skin_colors(o, base, 0, accent);
     switch (STYLE) {
+    case 4:   /* brushed-metal desk panel: dark bevel edge, inner highlight, deep shadow */
+        lv_obj_set_style_border_width(o, 2, 0); lv_obj_set_style_border_color(o, lv_color_hex(mix(0xffffff, base, 13)), 0); lv_obj_set_style_border_opa(o, 150, 0);
+        lv_obj_set_style_border_side(o, LV_BORDER_SIDE_FULL, 0);
+        lv_obj_set_style_outline_width(o, 1, 0); lv_obj_set_style_outline_color(o, lv_color_hex(0x000000), 0); lv_obj_set_style_outline_opa(o, 220, 0);
+        lv_obj_set_style_shadow_width(o, 26, 0); lv_obj_set_style_shadow_offset_y(o, 8, 0); lv_obj_set_style_shadow_color(o, lv_color_hex(0x000000), 0); lv_obj_set_style_shadow_opa(o, 170, 0);
+        break;
     case 1:
         lv_obj_set_style_border_width(o, 1, 0); lv_obj_set_style_border_color(o, lv_color_hex(mix(0xffffff, base, 16)), 0); lv_obj_set_style_border_opa(o, 110, 0);
         lv_obj_set_style_shadow_width(o, 22, 0); lv_obj_set_style_shadow_offset_y(o, 6, 0); lv_obj_set_style_shadow_color(o, lv_color_hex(0x000000), 0); lv_obj_set_style_shadow_opa(o, 110, 0);
@@ -273,17 +280,13 @@ static uint32_t led_col(int k, int n) {
     if (seg > 4) return stop[5];
     return mix(stop[seg + 1], stop[seg], t);
 }
-static void meter_draw(lv_event_t *e) {
-    lv_obj_t *o = lv_event_get_target(e);
-    widget_t *w = lv_obj_get_user_data(o);
-    if (!w) return;
-    lv_layer_t *layer = lv_event_get_layer(e);
-    lv_area_t c; lv_obj_get_coords(o, &c);
+static void led_paint(lv_layer_t *layer, const lv_area_t *ca, int shown, int peak) {
+    lv_area_t c = *ca;
     int cw = lv_area_get_width(&c), ch = lv_area_get_height(&c), hor = cw > ch, pad = 4, gp = 2;
     int len = (hor ? cw : ch) - 2 * pad;
     int n = len / 9; if (n < 4) n = 4;
     int sl = (len - (n - 1) * gp) / n; if (sl < 2) sl = 2;
-    int lit = (w->shown * n + 50) / 100, pk = (w->peak * n + 50) / 100;
+    int lit = (shown * n + 50) / 100, pk = (peak * n + 50) / 100;
     for (int k = 0; k < n; k++) {
         lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
         d.radius = 2; d.bg_color = lv_color_hex(led_col(k, n));
@@ -294,6 +297,93 @@ static void meter_draw(lv_event_t *e) {
         else { a.y2 = c.y2 - pad - k * (sl + gp); a.y1 = a.y2 - sl + 1; a.x1 = c.x1 + pad; a.x2 = c.x2 - pad; }
         lv_draw_rect(layer, &d, &a);
     }
+}
+static void meter_draw(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    widget_t *w = lv_obj_get_user_data(o);
+    if (!w) return;
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    led_paint(lv_event_get_layer(e), &c, w->shown, w->peak);
+}
+/* gauge bar drawn as LED segments in a dark housing */
+static void gauge_draw(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+    d.radius = 5; d.bg_color = lv_color_hex(0x050507); d.border_width = 1; d.border_color = lv_color_hex(0x2c2c32);
+    lv_draw_rect(lv_event_get_layer(e), &d, &c);
+    int mx = lv_bar_get_max_value(o), v = lv_bar_get_value(o);
+    led_paint(lv_event_get_layer(e), &c, mx > 0 ? v * 100 / mx : 0, 0);
+}
+
+/* A real rotary knob: scale ticks, a ribbed metal cap with a bright pointer. */
+static void knob_pre(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    float cx = (c.x1 + c.x2) / 2.0f, cy = (c.y1 + c.y2) / 2.0f, R = lv_area_get_width(&c) / 2.0f;
+    int a0 = lv_arc_get_bg_angle_start(o), a1 = lv_arc_get_bg_angle_end(o), sweep = ((a1 - a0) % 360 + 360) % 360;
+    for (int i = 0; i <= 10; i++) {
+        float a = (a0 + sweep * i / 10.0f) * 3.14159265f / 180.0f, ca = cosf(a), sa = sinf(a);
+        lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
+        l.color = lv_color_hex(i % 5 == 0 ? 0xb4b7c2 : 0x6d707a); l.width = i % 5 == 0 ? 2 : 1;
+        l.p1.x = cx + ca * R * 0.86f; l.p1.y = cy + sa * R * 0.86f;
+        l.p2.x = cx + ca * R * (i % 5 == 0 ? 0.74f : 0.80f); l.p2.y = cy + sa * R * (i % 5 == 0 ? 0.74f : 0.80f);
+        lv_draw_line(layer, &l);
+    }
+}
+static void knob_post(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    float cx = (c.x1 + c.x2) / 2.0f, cy = (c.y1 + c.y2) / 2.0f, R = lv_area_get_width(&c) / 2.0f, r = R * 0.62f;
+    int a0 = lv_arc_get_bg_angle_start(o), a1 = lv_arc_get_bg_angle_end(o), sweep = ((a1 - a0) % 360 + 360) % 360;
+    int mn = lv_arc_get_min_value(o), mx = lv_arc_get_max_value(o), v = lv_arc_get_value(o);
+    float ang = (a0 + sweep * (float)(v - mn) / (mx > mn ? mx - mn : 1)) * 3.14159265f / 180.0f;
+    lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+    lv_area_t a = { (int32_t)(cx - r), (int32_t)(cy - r), (int32_t)(cx + r), (int32_t)(cy + r) };
+    d.radius = LV_RADIUS_CIRCLE; d.bg_color = lv_color_hex(0x0a0a0c); d.border_width = 0;
+    d.shadow_width = 16; d.shadow_offset_y = 6; d.shadow_color = lv_color_hex(0x000000); d.shadow_opa = 200;
+    lv_draw_rect(layer, &d, &a);
+    for (int i = 0; i < 36; i++) {                                  /* grip ribs round the rim */
+        float t = i * 6.2831853f / 36.0f;
+        lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
+        l.color = lv_color_hex(i % 2 ? 0x3a3c44 : 0x8c909c); l.width = 2;
+        l.p1.x = cx + cosf(t) * r * 0.90f; l.p1.y = cy + sinf(t) * r * 0.90f;
+        l.p2.x = cx + cosf(t) * r * 0.99f; l.p2.y = cy + sinf(t) * r * 0.99f;
+        lv_draw_line(layer, &l);
+    }
+    lv_draw_rect_dsc_init(&d);
+    float r2 = r * 0.84f;
+    lv_area_t b = { (int32_t)(cx - r2), (int32_t)(cy - r2), (int32_t)(cx + r2), (int32_t)(cy + r2) };
+    d.radius = LV_RADIUS_CIRCLE; d.bg_color = lv_color_hex(0x9a9eaa); d.bg_grad.dir = LV_GRAD_DIR_VER;
+    d.bg_grad.stops_count = 2; d.bg_grad.stops[0].color = lv_color_hex(0x9a9eaa); d.bg_grad.stops[0].frac = 0; d.bg_grad.stops[0].opa = LV_OPA_COVER; d.bg_grad.stops[1].opa = LV_OPA_COVER;
+    d.bg_grad.stops[1].color = lv_color_hex(0x25262b); d.bg_grad.stops[1].frac = 255;
+    d.border_width = 1; d.border_color = lv_color_hex(0x0a0a0c);
+    lv_draw_rect(layer, &d, &b);
+    lv_draw_line_dsc_t l; lv_draw_line_dsc_init(&l);
+    l.width = 4; l.color = lv_color_hex(0xf4f4f6); l.round_start = l.round_end = 1;
+    l.p1.x = cx + cosf(ang) * r2 * 0.30f; l.p1.y = cy + sinf(ang) * r2 * 0.30f;
+    l.p2.x = cx + cosf(ang) * r2 * 0.92f; l.p2.y = cy + sinf(ang) * r2 * 0.92f;
+    lv_draw_line(layer, &l);
+}
+
+/* Grab the cap anywhere and turn it: the value follows the finger's angle around the centre. */
+static void knob_turn(lv_event_t *e) {
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_indev_t *in = lv_indev_active();
+    if (!in) return;
+    lv_point_t pt; lv_indev_get_point(in, &pt);
+    lv_area_t c; lv_obj_get_coords(o, &c);
+    float dx = pt.x - (c.x1 + c.x2) / 2.0f, dy = pt.y - (c.y1 + c.y2) / 2.0f;
+    if (dx * dx + dy * dy < 16) return;
+    int a0 = lv_arc_get_bg_angle_start(o), a1 = lv_arc_get_bg_angle_end(o), sweep = ((a1 - a0) % 360 + 360) % 360;
+    float ang = atan2f(dy, dx) * 180.0f / 3.14159265f;
+    float rel = fmodf(ang - a0 + 720.0f, 360.0f);
+    if (rel > sweep) rel = rel > sweep + (360 - sweep) / 2.0f ? 0 : (float)sweep;   /* in the gap: stick to the nearest end */
+    int mn = lv_arc_get_min_value(o), mx = lv_arc_get_max_value(o);
+    int v = mn + (int)(rel * (mx - mn) / sweep + 0.5f);
+    if (v != lv_arc_get_value(o)) { lv_arc_set_value(o, v); lv_obj_send_event(o, LV_EVENT_VALUE_CHANGED, NULL); }
 }
 
 static lv_obj_t *make_meter(widget_t *w, lv_obj_t *card, int cw, int ch) {
@@ -352,6 +442,14 @@ static void fader_post(lv_event_t *e) {
     lv_draw_line(layer, &l);
 }
 
+static void led_event(lv_event_t *e) {
+    widget_t *w = lv_event_get_user_data(e);
+    int on = lv_event_get_code(e) == LV_EVENT_PRESSED;
+    lv_obj_set_style_bg_opa(w->led, on ? 255 : 70, 0);
+    lv_obj_set_style_shadow_width(w->led, on ? 18 : 0, 0);
+    lv_obj_set_style_shadow_opa(w->led, 200, 0);
+}
+
 static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, int ah, int gap) {
     if (nW == MAX_W) return;
     widget_t *w = &W[nW++];
@@ -387,6 +485,26 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     lv_obj_set_size(card, iw, ih);
     lv_obj_set_style_bg_color(card, lv_color_hex(w->bg), 0);
     skin(card, w->bg, accent, is_btn);
+    if (STYLE == 4 && is_btn) {   /* desk push-button: bright bevel line on top and a status LED that lights while pressed */
+        lv_obj_set_style_radius(card, RADIUS < 12 ? RADIUS : 12, 0);
+        lv_obj_t *hl = lv_obj_create(card);
+        lv_obj_remove_style_all(hl);
+        lv_obj_set_size(hl, LV_PCT(84), 2);
+        lv_obj_align(hl, LV_ALIGN_TOP_MID, 0, 3);
+        lv_obj_set_style_bg_color(hl, lv_color_hex(0xffffff), 0); lv_obj_set_style_bg_opa(hl, 46, 0); lv_obj_set_style_radius(hl, 1, 0);
+        lv_obj_remove_flag(hl, LV_OBJ_FLAG_CLICKABLE);
+        w->led = lv_obj_create(card);
+        lv_obj_remove_style_all(w->led);
+        lv_obj_set_size(w->led, 34, 6);
+        lv_obj_align(w->led, LV_ALIGN_TOP_MID, 0, 10);
+        lv_obj_set_style_radius(w->led, 3, 0);
+        lv_obj_set_style_bg_color(w->led, lv_color_hex(accent), 0); lv_obj_set_style_bg_opa(w->led, 70, 0);
+        lv_obj_set_style_shadow_color(w->led, lv_color_hex(accent), 0); lv_obj_set_style_shadow_width(w->led, 0, 0);
+        lv_obj_remove_flag(w->led, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(card, led_event, LV_EVENT_PRESSED, w);
+        lv_obj_add_event_cb(card, led_event, LV_EVENT_RELEASED, w);
+        lv_obj_add_event_cb(card, led_event, LV_EVENT_PRESS_LOST, w);
+    }
     w->label = text(card, str(it, "label"), font, is_btn ? COL_TEXT : COL_DIM);
     lv_label_set_long_mode(w->label, LV_LABEL_LONG_DOT);
     lv_obj_set_width(w->label, iw > 20 ? iw - 16 : iw);
@@ -540,6 +658,11 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
             lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(w->obj, 50, LV_PART_MAIN);
             lv_obj_set_style_bg_color(w->obj, lv_color_hex(accent), LV_PART_INDICATOR);
+            if (STYLE == 4) {
+                lv_obj_set_style_bg_opa(w->obj, 0, LV_PART_MAIN); lv_obj_set_style_bg_opa(w->obj, 0, LV_PART_INDICATOR);
+                lv_obj_set_height(w->obj, 18);
+                lv_obj_add_event_cb(w->obj, gauge_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+            }
         } else {
             w->obj = card;
         }
@@ -547,6 +670,7 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     } else {
         w->obj = lv_arc_create(card);
         int avail_h = ih - top - 16, avail_w = iw - (meter ? 56 : 24);
+        if (STYLE == 4 && show_value) avail_h -= 34;
         int d = avail_w < avail_h ? avail_w : avail_h;
         if (d < 40) d = 40;
         lv_obj_set_size(w->obj, d, d);
@@ -556,7 +680,18 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         lv_obj_set_style_arc_color(w->obj, lv_color_hex(accent), LV_PART_INDICATOR);
         lv_obj_set_style_arc_color(w->obj, lv_color_hex(mix(accent, w->bg, 18)), LV_PART_MAIN);
         lv_obj_set_style_bg_color(w->obj, lv_color_hex(COL_TEXT), LV_PART_KNOB);
-        lv_obj_align_to(w->value, w->obj, LV_ALIGN_CENTER, -30, 0);
+        if (STYLE == 4) {
+            lv_obj_set_style_bg_opa(w->obj, 0, LV_PART_KNOB);
+            lv_obj_set_style_arc_width(w->obj, d / 22 > 6 ? d / 22 : 6, LV_PART_MAIN);
+            lv_obj_set_style_arc_width(w->obj, d / 22 > 6 ? d / 22 : 6, LV_PART_INDICATOR);
+            lv_obj_set_style_arc_color(w->obj, lv_color_hex(0x050507), LV_PART_MAIN);
+            lv_obj_set_style_arc_opa(w->obj, 255, LV_PART_MAIN);
+            lv_obj_add_event_cb(w->obj, knob_pre, LV_EVENT_DRAW_MAIN_BEGIN, NULL);
+            lv_obj_add_event_cb(w->obj, knob_post, LV_EVENT_DRAW_POST, NULL);
+            lv_obj_add_event_cb(w->obj, knob_turn, LV_EVENT_PRESSING, NULL);
+            lv_obj_add_event_cb(w->obj, knob_turn, LV_EVENT_PRESSED, NULL);
+        }
+        if (STYLE == 4) lv_obj_align(w->value, LV_ALIGN_BOTTOM_MID, 0, -8); else lv_obj_align_to(w->value, w->obj, LV_ALIGN_CENTER, -30, 0);
         if (meter) {
             w->meter = make_meter(w, card, 20, avail_h - 20);
             lv_obj_align(w->meter, LV_ALIGN_TOP_RIGHT, -16, top + 10);
@@ -615,7 +750,7 @@ static void build_ui(cJSON *profile) {
     COL_ACCENT = color(theme, "accent", 0x3b82f6);
     COL_DIM = mix(COL_TEXT, COL_CARD, 58);
     RADIUS = num(theme, "radius", 18);
-    { const char *st = str(theme, "style"); STYLE = !strcmp(st, "flat") ? 0 : !strcmp(st, "glass") ? 2 : !strcmp(st, "neon") ? 3 : 1; }
+    { const char *st = str(theme, "style"); STYLE = !strcmp(st, "flat") ? 0 : !strcmp(st, "glass") ? 2 : !strcmp(st, "neon") ? 3 : !strcmp(st, "soft") ? 1 : 4; }
     ANIM = !cJSON_IsFalse(cJSON_GetObjectItem(theme, "anim"));
     GAP = num(theme, "gap", 12);
     if (RADIUS < 0) RADIUS = 0;

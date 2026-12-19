@@ -22,7 +22,7 @@ try {
         $dt = [math]::Max(0.1, ($now.t - $last.t).TotalSeconds)
         $down = ($now.r - $last.r) / $dt / 1MB; $up = ($now.s - $last.s) / $dt / 1MB
         $last = $now
-        $o = [ordered]@{ cpu = $cpu; ram = $ram; disk = $disk; net = ('Down {0:N1}  Up {1:N1} MB/s' -f $down, $up) }
+        $o = [ordered]@{ cpu = $cpu; ram = $ram; disk = $disk; net = ('Down {0:N1}  Up {1:N1} MB/s' -f $down, $up); net_down = [int][math]::Round($down * 8); net_up = [int][math]::Round($up * 8) }
         if ($nv) {
             $g = (& nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits) -split ','
             $o.gpu = [int]$g[0]; $o.gpu_temp = [int]$g[1]

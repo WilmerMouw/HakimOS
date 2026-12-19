@@ -1,4 +1,4 @@
-# PC Monitor  (v1.0.0)
+# PC Monitor  (v1.1.0)
 
 Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet.
 
@@ -20,4 +20,5 @@ HakimOS >=0.2
 
 ## Wijzigingen
 
+- **1.1.0**: Download en upload als balken in Mb/s.
 - **1.0.0**: Eerste versie: processor, geheugen, schijf, netwerk, Nvidia-videokaart.

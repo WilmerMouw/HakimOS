@@ -1,4 +1,4 @@
-# Weer  (v1.0.0)
+# Weer  (v1.1.0)
 
 Live weer en voorspelling via Open-Meteo (geen account nodig). Zet je plaats in de instellingen.
 
@@ -21,6 +21,7 @@ HakimOS >=0.2
 ## Instellingen
 
 - Plaats (standaard: Amsterdam)
+- API-sleutel (optioneel) (standaard: )
 
 ## Schermafbeeldingen
 
@@ -28,4 +29,5 @@ HakimOS >=0.2
 
 ## Wijzigingen
 
+- **1.1.0**: Optionele eigen API-sleutel voor OpenWeatherMap.
 - **1.0.0**: Weer met animatie voor regen, sneeuw, mist, onweer, zon en maan.

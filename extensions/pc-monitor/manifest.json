@@ -1,7 +1,7 @@
 {
   "id": "pc-monitor",
   "name": "PC Monitor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "HakimOS",
   "description": "Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet.",
   "compat": ">=0.2",
@@ -74,11 +74,37 @@
       "label": "Netwerk",
       "w": 4,
       "h": 2
+    },
+    {
+      "id": "net-down",
+      "name": "Download (balk)",
+      "type": "gauge",
+      "state": "pc-monitor.net_down",
+      "label": "Download",
+      "unit": " Mb/s",
+      "max": 200,
+      "w": 2,
+      "h": 2
+    },
+    {
+      "id": "net-up",
+      "name": "Upload (balk)",
+      "type": "gauge",
+      "state": "pc-monitor.net_up",
+      "label": "Upload",
+      "unit": " Mb/s",
+      "max": 100,
+      "w": 2,
+      "h": 2
     }
   ],
   "installguide": "Zet een tabblad met meters neer (Monitor-widgets). Meer is niet nodig.",
   "requires": "Windows. Videokaart-meters werken alleen met een Nvidia-kaart (nvidia-smi).",
   "changelog": [
+    {
+      "version": "1.1.0",
+      "notes": "Download en upload als balken in Mb/s."
+    },
     {
       "version": "1.0.0",
       "notes": "Eerste versie: processor, geheugen, schijf, netwerk, Nvidia-videokaart."

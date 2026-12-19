@@ -94,6 +94,17 @@
   #screen[data-style=soft] .w > div { background-image:linear-gradient(rgba(255,255,255,.08), rgba(0,0,0,.2)); border:1px solid rgba(255,255,255,.09); box-shadow:0 8px 22px rgba(0,0,0,.45); }
   #screen[data-style=glass] .w > div { opacity:.92; background-image:linear-gradient(rgba(255,255,255,.14), rgba(255,255,255,.03)); border:1px solid rgba(255,255,255,.22); box-shadow:0 6px 16px rgba(0,0,0,.3); backdrop-filter:blur(8px); }
   #screen[data-style=neon] .w > div { border:2px solid var(--t-acc); box-shadow:0 0 16px color-mix(in srgb, var(--t-acc) 55%, transparent); }
+  /* ---- mixing-desk look (default): brushed-metal panels, faders with ribbed caps, LED meters, rotary knobs ---- */
+  #screen[data-style=console] .w > div { background-image:linear-gradient(rgba(255,255,255,.07), rgba(0,0,0,.45)); border:2px solid rgba(255,255,255,.12); outline:1px solid #000c; box-shadow:0 10px 26px rgba(0,0,0,.65); }
+  #screen[data-style=console] .w .bar { position:relative; width:10px; border-radius:6px; background:linear-gradient(#050506 30%, color-mix(in srgb, var(--accent) 45%, #050506) 30%); border:1px solid #34343a; overflow:visible; }
+  #screen[data-style=console] .w .bar::after { content:""; position:absolute; left:50%; top:30%; width:44px; height:20px; transform:translate(-50%,-50%); border-radius:4px; border:1px solid #0a0a0c;
+    background:repeating-linear-gradient(#15161a 0 2px, transparent 2px 4px), linear-gradient(#8a8e99, #25262b); box-shadow:0 6px 10px #000a; }
+  #screen[data-style=console] .w .bar::before { content:""; position:absolute; left:50%; top:calc(30% - 1px); width:44px; height:3px; transform:translateX(-50%); background:#f4f4f6; z-index:1; }
+  #screen[data-style=console] .w .ring { position:relative; border:5px solid #050507; border-bottom-color:#050507; box-shadow:inset 0 0 0 2px #34343a; }
+  #screen[data-style=console] .w .ring::after { content:""; position:absolute; inset:14%; border-radius:50%; border:1px solid #0a0a0c; box-shadow:0 6px 12px #000a, 0 0 0 5px #15161a;
+    background:linear-gradient(90deg, transparent 49%, #f4f4f6 49% 53%, transparent 53%) top/100% 50% no-repeat, linear-gradient(#9a9eaa, #25262b); }
+  #screen[data-style=console] .w .meter { border:1px solid #2c2c32; background:repeating-linear-gradient(to top, transparent 0 6px, #050507 6px 8px), linear-gradient(to top,#1f4dff,#14b8ff,#1fd65f,#f6dd0b,#ff8a1c,#ff2b2b); }
+  details.sec { background:linear-gradient(#17171b, #0e0e11); box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 6px 18px #0008; }
   /* ---- selected widget: settings bar along the bottom ---- */
   #inspector { position:fixed; left:0; right:0; bottom:0; z-index:20; max-height:44vh; overflow:auto; display:none; padding:12px 16px 16px;
     grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:10px; align-items:start;
@@ -309,19 +320,7 @@ async function loadExt() {
     const det = el("details", { className:"sec" }, el("summary", { textContent:m.name + " " + m.version }));
     const box = el("div", { className:"sec-body" }, el("div", { className:"hint", textContent:m.description || "" }));
     det.append(box);
-    if ((m.settings || []).length) {
-      api(`/api/ext/${m.id}/settings`).then(r => r.json()).then(cur => {
-        for (const s of m.settings) {
-          const i = el("input", { value:cur[s.key] ?? "", placeholder:s.label });
-          i.onchange = async () => {
-            cur[s.key] = typeof s.default === "number" ? +i.value : i.value;
-            const r = await api(`/api/ext/${m.id}/settings`, { method:"PUT", body:JSON.stringify(cur) });
-            status(r.ok ? "Instelling opgeslagen." : "Lukt niet: " + await r.text(), !r.ok);
-          };
-          box.append(field(s.label, i));
-        }
-      });
-    }
+    settingsFields(m, box);
     for (const folder of m.uploads || []) {
       const f = el("input", { type:"file", multiple:true, accept:".wav,.png,.json,.txt" });
       f.onchange = async () => {
@@ -425,7 +424,7 @@ async function importTab(file) {
 }
 function renderScreen() {
   const s = $("#screen"), g = cur().grid, t = theme(), k = s.clientWidth / 1280;
-  s.style.setProperty("--t-bg", t.bg); s.style.setProperty("--t-text", t.text); s.style.setProperty("--t-acc", t.accent); s.dataset.style = t.style || "soft";
+  s.style.setProperty("--t-bg", t.bg); s.style.setProperty("--t-text", t.text); s.style.setProperty("--t-acc", t.accent); s.dataset.style = t.style || "console";
   s.style.backgroundSize = `${100 / g.cols}% ${100 / g.rows}%`;
   s.replaceChildren(...cur().widgets.map(w => {
     const inner = el("div"), btn = w.type === "button";
@@ -556,7 +555,7 @@ function renderTheme() {
     i.onchange = () => edit(() => set(k, i.value));
     f.append(field(text, i));
   }
-  f.append(field("Kaartstijl", select([["soft","Zacht (premium)"],["glass","Glas"],["neon","Neon"],["flat","Vlak"]], t.style || "soft", v => edit(() => set("style", v)))));
+  f.append(field("Kaartstijl", select([["console","Mengpaneel (standaard)"],["soft","Zacht (premium)"],["glass","Glas"],["neon","Neon"],["flat","Vlak"]], t.style || "console", v => edit(() => set("style", v)))));
   f.append(checkbox("Animaties (indrukken, tabwissel)", t.anim !== false, on => set("anim", on)));
   f.append(range("Ronde hoeken", t.radius, 0, 48, 2, v => set("radius", v)));
   f.append(range("Helderheid van de tablet", profile.brightness ?? 78, 5, 100, 5, v => profile.brightness = v));
@@ -606,6 +605,29 @@ function fold(box, closed = []) {
     } else (body || box).append(k);
   }
 }
+// The settings of an extension (city, coordinates, API key ...). Secret ones get a hidden input and an info button.
+function settingsFields(m, box) {
+  if (!(m.settings || []).length) return;
+  api(`/api/ext/${m.id}/settings`).then(r => r.json()).then(cur => {
+    for (const s of m.settings) {
+      const i = el("input", { value:cur[s.key] ?? "", placeholder:s.label, type: s.secret ? "password" : "text", autocomplete:"off" });
+      i.onchange = async () => {
+        cur[s.key] = typeof s.default === "number" ? +i.value : i.value;
+        const r = await api(`/api/ext/${m.id}/settings`, { method:"PUT", body:JSON.stringify(cur) });
+        status(r.ok ? "Instelling opgeslagen." : "Lukt niet: " + await r.text(), !r.ok);
+      };
+      const f = field(s.label, i);
+      if (s.help) {
+        const tip = el("div", { className:"hint", hidden:true }, el("span", { textContent:s.help.text || "" }));
+        if (s.help.url) tip.append(" ", el("a", { href:s.help.url, target:"_blank", rel:"noopener noreferrer", textContent:"Open de pagina om je sleutel te krijgen" }));
+        const info = el("button", { textContent:"ⓘ Waar krijg ik deze sleutel?", type:"button" });
+        info.onclick = () => { tip.hidden = !tip.hidden; };
+        f.append(info, tip);
+      }
+      box.append(f);
+    }
+  });
+}
 function renderInspector() { document.body.classList.toggle("insp-open", !!sel); renderInspector0(); fold($("#inspector"), ["Pictogram", "Uiterlijk", "Geluidsniveau"]); }
 function renderInspector0() {
   const box = $("#inspector"); box.replaceChildren();
@@ -628,6 +650,8 @@ function renderInspector0() {
     box.append(el("div", { className:"hint", textContent:"Spelletje op de tablet. Tik erop om te spelen." }));
   } else if (w.ext) {
     box.append(el("div", { className:"hint", textContent:"Komt van de extensie “" + w.ext + "”." }));
+    const em = EXT.find(m => m.id === w.ext);
+    if (em && (em.settings || []).length) { box.append(el("h2", { textContent:"Instellingen en API-sleutel" })); const sb = el("div"); box.append(sb); settingsFields(em, sb); }
   } else if (w.type !== "button") {
     box.append(field("Regelt", select(SLIDES.map(s => [s[1], s[0]]), w.action, v => edit(() => {
       const s = SLIDES.find(s => s[1] === v);

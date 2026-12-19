@@ -142,7 +142,7 @@
   {
    "id": "pc-monitor",
    "name": "PC Monitor",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "HakimOS",
    "description": "Live processor, geheugen, schijf, netwerk en (Nvidia) videokaart op je tablet.",
    "compat": ">=0.2",
@@ -151,14 +151,18 @@
    "settings": [],
    "changelog": [
     {
+     "version": "1.1.0",
+     "notes": "Download en upload als balken in Mb/s."
+    },
+    {
      "version": "1.0.0",
      "notes": "Eerste versie: processor, geheugen, schijf, netwerk, Nvidia-videokaart."
     }
    ],
    "screenshots": [],
-   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/pc-monitor-1.0.0.zip",
-   "sha256": "96e79883542f0f97b148ff63b8d58991ec0b5398e4068cd7f089c0ed312cb7c8",
-   "size": 1677
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/pc-monitor-1.1.0.zip",
+   "sha256": "4f58c4c7590bd228915517a7b40012352a974d6c68ecfba606b784124e147b88",
+   "size": 1806
   },
   {
    "id": "pomodoro",
@@ -261,16 +265,21 @@
   {
    "id": "weather",
    "name": "Weer",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "HakimOS",
    "description": "Live weer en voorspelling via Open-Meteo (geen account nodig). Zet je plaats in de instellingen.",
    "compat": ">=0.2",
    "requires": "Internetverbinding (Open-Meteo, geen account).",
    "installguide": "Voeg het widget 'Weer met animatie' toe en vul je plaats in bij de extensie-instellingen.",
    "settings": [
-    "Plaats"
+    "Plaats",
+    "API-sleutel (optioneel)"
    ],
    "changelog": [
+    {
+     "version": "1.1.0",
+     "notes": "Optionele eigen API-sleutel voor OpenWeatherMap."
+    },
     {
      "version": "1.0.0",
      "notes": "Weer met animatie voor regen, sneeuw, mist, onweer, zon en maan."
@@ -279,9 +288,9 @@
    "screenshots": [
     "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/weather.png"
    ],
-   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/weather-1.0.0.zip",
-   "sha256": "c3a0f1ab32fbd2727bf2862f3baf94f9deb1121765f6a5a77918d59b3d36734f",
-   "size": 2043
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/weather-1.1.0.zip",
+   "sha256": "8fd4e283b8ad7bbc68fac2c97a126161fcb8a39295714730533ea115c8130e65",
+   "size": 2838
   },
   {
    "id": "work-env",
