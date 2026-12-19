@@ -8,6 +8,9 @@ permissions:
 jobs:
   modules:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -19,6 +22,16 @@ jobs:
         run: |
           curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.1.tar.xz | tar xJ
           mv linux-7.3.1 linux
+      - name: Apply the device patches of the tablet's kernel (needed for identical symbol checksums)
+        working-directory: linux
+        run: |
+          B=https://api.github.com/repos/denizkoekden/gtelwifi-mainline
+          curl -s "$B/git/trees/HEAD?recursive=1" | python3 -c "import json,sys;[print(x['path']) for x in json.load(sys.stdin)['tree'] if x['path'].startswith('packages/linux-samsung-gtelwifi/') and x['path'].endswith('.patch')]" | sort > ../patches.txt
+          wc -l ../patches.txt
+          while read f; do
+            curl -sL "https://raw.githubusercontent.com/denizkoekden/gtelwifi-mainline/HEAD/$f" -o ../p.patch
+            patch -p1 --no-backup-if-mismatch -s < ../p.patch || echo "PATCH FAILED: $f"
+          done < ../patches.txt
       - name: Configure with the tablet's own config, plus the Bluetooth extras
         working-directory: linux
         run: |
@@ -27,6 +40,8 @@ jobs:
           sed -i '/^# CONFIG_LOCALVERSION_AUTO/d; /^CONFIG_LOCALVERSION_AUTO/d' .config; echo '# CONFIG_LOCALVERSION_AUTO is not set' >> .config
           printf 'CONFIG_BT_RFCOMM=m\nCONFIG_BT_BNEP=m\nCONFIG_BT_HIDP=m\n' >> .config
           make ARCH=arm LLVM=-22 CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+          diff <(grep -E '^(CONFIG_|# CONFIG_)' ../tools/bt/tablet.config | sed 's/^# \(CONFIG_[A-Z0-9_]*\) is not set/\1=n/' | sort) <(grep -E '^(CONFIG_|# CONFIG_)' .config | sed 's/^# \(CONFIG_[A-Z0-9_]*\) is not set/\1=n/' | sort) > ../config.diff || true
+          wc -l ../config.diff
           grep -E 'CONFIG_BT=|CONFIG_BT_BCM|CONFIG_BT_HCIUART|CONFIG_MODVERSIONS|CONFIG_CFI=|CONFIG_BT_RFCOMM|CONFIG_LOCALVERSION' .config
       - name: Build
         working-directory: linux
@@ -35,8 +50,8 @@ jobs:
         working-directory: linux
         run: |
           make ARCH=arm LLVM=-22 CROSS_COMPILE=arm-linux-gnueabihf- INSTALL_MOD_PATH=$PWD/../out INSTALL_MOD_STRIP=1 modules_install
-          cp .config ../out/config.used
-          cd ../out && tar czf ../bt-modules.tar.gz lib config.used && ls -la ..
+          cp .config ../out/config.used; cp ../config.diff ../patches.txt ../out/; grep -E ' (param_ops_int|devm_request_threaded_irq|device_wakeup_enable) ' Module.symvers > ../out/symvers.txt
+          cd ../out && tar czf ../bt-modules.tar.gz lib config.used config.diff patches.txt symvers.txt && ls -la ..
       - name: Upload as a build artifact
         uses: actions/upload-artifact@v4
         with:
