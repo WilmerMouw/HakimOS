@@ -1,0 +1,43 @@
+name: Build tablet kernel modules (Bluetooth)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/bt/**', '.github/workflows/bt-modules.yml']
+permissions:
+  contents: write
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm gcc-arm-linux-gnueabihf bc bison flex libssl-dev libelf-dev kmod xz-utils
+      - name: Kernel source (Linux 7.3.1, same as the tablet)
+        run: |
+          curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.1.tar.xz | tar xJ
+          mv linux-7.3.1 linux
+      - name: Configure with the tablet's own config, plus the Bluetooth extras
+        working-directory: linux
+        run: |
+          cp ../tools/bt/tablet.config .config
+          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-mainline-gtelwifi+"/' .config
+          sed -i '/^# CONFIG_LOCALVERSION_AUTO/d; /^CONFIG_LOCALVERSION_AUTO/d' .config; echo '# CONFIG_LOCALVERSION_AUTO is not set' >> .config
+          printf 'CONFIG_BT_RFCOMM=m\nCONFIG_BT_BNEP=m\nCONFIG_BT_HIDP=m\n' >> .config
+          make ARCH=arm LLVM=1 CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+          grep -E 'CONFIG_BT=|CONFIG_BT_BCM|CONFIG_BT_HCIUART|CONFIG_MODVERSIONS|CONFIG_CFI=|CONFIG_BT_RFCOMM|CONFIG_LOCALVERSION' .config
+      - name: Build
+        working-directory: linux
+        run: make -j$(nproc) ARCH=arm LLVM=1 CROSS_COMPILE=arm-linux-gnueabihf- vmlinux modules
+      - name: Package
+        working-directory: linux
+        run: |
+          make ARCH=arm LLVM=1 CROSS_COMPILE=arm-linux-gnueabihf- INSTALL_MOD_PATH=$PWD/../out INSTALL_MOD_STRIP=1 modules_install
+          cp .config ../out/config.used
+          cd ../out && tar czf ../bt-modules.tar.gz lib config.used && ls -la ..
+      - name: Upload as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bt-modules
+          path: bt-modules.tar.gz
