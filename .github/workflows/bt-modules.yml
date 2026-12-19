@@ -50,7 +50,7 @@ jobs:
         working-directory: linux
         run: |
           make ARCH=arm LLVM=-22 CROSS_COMPILE=arm-linux-gnueabihf- INSTALL_MOD_PATH=$PWD/../out INSTALL_MOD_STRIP=1 modules_install
-          cp .config ../out/config.used; cp ../config.diff ../patches.txt ../out/; grep -E ' (param_ops_int|devm_request_threaded_irq|device_wakeup_enable) ' Module.symvers > ../out/symvers.txt
+          cp .config ../out/config.used; cp ../config.diff ../patches.txt ../out/; grep -E '[[:space:]](param_ops_int|devm_request_threaded_irq|device_wakeup_enable)[[:space:]]' Module.symvers > ../out/symvers.txt || true
           cd ../out && tar czf ../bt-modules.tar.gz lib config.used config.diff patches.txt symvers.txt && ls -la ..
       - name: Upload as a build artifact
         uses: actions/upload-artifact@v4
