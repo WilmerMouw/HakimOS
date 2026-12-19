@@ -1,5 +1,8 @@
 name: camd (tablet camera decoder)
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    paths: ['shell/camd.c', 'shell/wifi.c', 'shell/wifi.h', '.github/workflows/camd.yml']
 jobs:
   build:
     runs-on: ubuntu-24.04
