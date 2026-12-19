@@ -35,6 +35,9 @@ jobs:
       - name: Configure with the tablet's own config, plus the Bluetooth extras
         working-directory: linux
         run: |
+          # the tablet's compiler is clang 22.0.2; ours is newer. Make the feature checks answer as 22.0.2 would.
+          grep -rlE 'CLANG_VERSION.*220100' --include='Kconfig*' . | xargs -r sed -i '/CLANG_VERSION/s/220100/220200/g'
+          grep -rn '220200' --include='Kconfig*' . | head
           cp ../tools/bt/tablet.config .config
           sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-mainline-gtelwifi+"/' .config
           sed -i '/^# CONFIG_LOCALVERSION_AUTO/d; /^CONFIG_LOCALVERSION_AUTO/d' .config; echo '# CONFIG_LOCALVERSION_AUTO is not set' >> .config
