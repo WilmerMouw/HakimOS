@@ -32,11 +32,11 @@
 #define AF_BT 31
 #define PORT_CTL 8792
 #define PORT_PCM 8791
-static int LAT_MAX = 2500;
+static int LAT_MAX = 1 << 30;       /* the small send buffer already bounds the queue; dropping here only misfires (the queue counts overhead too) */
 #define KEYFILE "/mnt/tabdata/bt/keys.bin"
 
 /* ---------- state ---------- */
-typedef struct { uint8_t a[6]; uint8_t type; int rssi; char name[48]; int audio; int paired; int seen; } dev_t_;
+typedef struct { uint8_t a[6]; uint8_t type; int rssi; char name[48]; int audio; int paired; int seen; int conn; } dev_t_;
 static dev_t_ devs[48]; static int ndev;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int mg = -1;                       /* management socket */
@@ -46,6 +46,12 @@ static volatile int stream_run, stream_on;
 static volatile int use_tone;
 static uint8_t cur[6]; static int have_cur;
 static pthread_t stream_th;
+static volatile int peer_gone;            /* the earbuds we stream to dropped the link (case closed, out of range) */
+static long auto_due;                     /* monotonic ms at which to start streaming to a device that just connected */
+static int names_dirty;
+static int stream_th_valid;
+static volatile int stream_alive;
+static long now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000; }
 static int pair_wait_ok;                 /* result of the last pairing: 0 pending, 1 ok, -1 failed */
 
 struct sa_hci { uint16_t fam, dev, chan; };
@@ -57,7 +63,7 @@ static int parse_addr(const char *s, uint8_t *a) {
     for (int i = 0; i < 6; i++) a[i] = v[i]; return 0;
 }
 static void set_status(const char *fmt, ...) {
-    va_list ap; va_start(ap, fmt); pthread_mutex_lock(&mu); vsnprintf(status_txt, sizeof status_txt, fmt, ap); pthread_mutex_unlock(&mu); va_end(ap);
+    va_list ap; va_start(ap, fmt); pthread_mutex_lock(&mu); vsnprintf(status_txt, sizeof status_txt, fmt, ap); pthread_mutex_unlock(&mu); va_end(ap); fprintf(stderr, "[%ld] status: %s\n", (long)time(0), status_txt);
 }
 
 /* ---------- management interface ---------- */
@@ -75,6 +81,23 @@ static void save_key(const uint8_t *k) {   /* k: addr(6) type(1) key_type(1) val
     FILE *f = fopen(KEYFILE, "ab"); if (f) { fwrite(k, 1, 25, f); fclose(f); }
     sync();
     mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+}
+#define NAMEFILE "/mnt/tabdata/bt/names.txt"
+static void save_names(void) {
+    char buf[48 * 80]; int n = 0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < ndev && n < (int)sizeof buf - 90; i++) if (devs[i].paired && devs[i].name[0] && devs[i].type == 0) {
+        char as[20]; fmt_addr(devs[i].a, as); n += sprintf(buf + n, "%s %s\n", as, devs[i].name); }
+    names_dirty = 0; pthread_mutex_unlock(&mu);
+    mount(NULL, "/mnt/tabdata", NULL, MS_REMOUNT, NULL);
+    FILE *f = fopen(NAMEFILE, "wb"); if (f) { fwrite(buf, 1, n, f); fclose(f); }
+    sync(); mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+}
+static void load_names(void) {
+    FILE *f = fopen(NAMEFILE, "rb"); if (!f) return; char l[120];
+    while (fgets(l, sizeof l, f)) { char as[24]; uint8_t a[6]; if (sscanf(l, "%23s", as) != 1 || parse_addr(as, a)) continue;
+        dev_t_ *d = find_dev(a, 0, 1); char *nm = l + strlen(as) + 1; nm[strcspn(nm, "\r\n")] = 0; if (d) { d->paired = 1; snprintf(d->name, sizeof d->name, "%s", nm); } }
+    fclose(f);
 }
 static void load_keys(void) {
     FILE *f = fopen(KEYFILE, "rb"); if (!f) return;
@@ -99,7 +122,13 @@ static void on_event(const uint8_t *b, int n) {
     pthread_mutex_lock(&mu);
     if (ev == 0x0012 && len >= 14) {                         /* device found */
         dev_t_ *d = find_dev(p, p[6], 1);
-        if (d) { d->rssi = (int8_t)p[7]; d->seen = 1; int el = p[12] | p[13] << 8; if (14 + el <= len) parse_eir(d, p + 14, el); }
+        if (d) { d->rssi = (int8_t)p[7]; d->seen = 1; int el = p[12] | p[13] << 8; if (14 + el <= len) { char old[48]; strcpy(old, d->name); parse_eir(d, p + 14, el); if (d->paired && strcmp(old, d->name)) names_dirty = 1; } }
+    } else if (ev == 0x000B && len >= 7) {                   /* a device connected: iPhone-style, start playing to paired earbuds at once */
+        dev_t_ *d = find_dev(p, p[6], 1);
+        if (d) { fprintf(stderr, "[%ld] connected\n", (long)time(0)); d->conn = 1; if (d->paired && d->type == 0 && !stream_alive) { memcpy(cur, d->a, 6); have_cur = 1; auto_due = now_ms() + 1500; } }
+    } else if (ev == 0x000C && len >= 7) {                   /* disconnected: earbuds back in the case or out of range */
+        dev_t_ *d = find_dev(p, p[6], 1); if (d) d->conn = 0; { time_t tt = time(0); fprintf(stderr, "[%ld] disconnect reason=%d (2=remote user, 3=remote low resources, 8=timeout, 22=local host)\n", (long)tt, len >= 8 ? p[7] : -1); }
+        if (have_cur && !memcmp(cur, p, 6)) { peer_gone = 1; auto_due = 0; }
     } else if (ev == 0x0013 && len >= 2) { discovering = p[1]; }
     else if (ev == 0x000F && len >= 11) {                    /* user confirm: earbuds use "just works" */
         uint8_t r[7]; memcpy(r, p, 7); mcmd(0x001C, 0, r, 7);
@@ -164,11 +193,11 @@ static int pcm_open(void) {
 }
 
 static void *stream_main(void *arg) {
-    (void)arg; uint8_t a[6]; memcpy(a, cur, 6);
+    (void)arg; stream_alive = 1; uint8_t a[6]; memcpy(a, cur, 6);
     char as[20]; fmt_addr(a, as);
     set_status("verbinden met %s", as);
     int sig = l2_connect(a, 0x19);
-    if (sig < 0) { set_status("fout: geen AVDTP-verbinding (%s)", strerror(errno)); goto done; }
+    if (sig < 0) { set_status("niet bereikbaar: zitten de oortjes in het bakje?"); goto done; }
     uint8_t buf[256]; int n = avdtp(sig, 0x01, NULL, 0, buf, sizeof buf);       /* DISCOVER */
     if (n < 2) { set_status("fout: oortjes melden geen audio-eindpunt"); close(sig); goto done; }
     int acp = -1;
@@ -193,7 +222,8 @@ static void *stream_main(void *arg) {
     int per = (omtu - 13) / fl; if (per > 5) per = 5;   /* small packets = low latency */ if (per < 1) per = 1;
     int src = use_tone ? -1 : pcm_open();
     set_status("speelt op %s%s", as, use_tone ? " (testtoon)" : (src < 0 ? " (stilte, pc-geluid niet bereikbaar)" : ""));
-    stream_on = 1;
+    stream_on = 1; peer_gone = 0; long drop_since = 0; int stalls = 0;
+    { struct timeval wt = { 1, 0 }; setsockopt(med, SOL_SOCKET, SO_SNDTIMEO, &wt, sizeof wt); }
     uint16_t seq = 0; uint32_t ts = 0, ssrc = 0x48414B49; double ph = 0;
     struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); double next = 0;
     int16_t pcm[128 * 2 * 12]; uint8_t pk[1000];
@@ -214,8 +244,13 @@ static void *stream_main(void *arg) {
         pk[12] = per; int off = 13;
         for (int k = 0; k < per; k++) { ssize_t w; if (sbc_encode(&sb, (uint8_t *)pcm + k * cs, cs, pk + off, sizeof pk - off, &w) < 0) break; off += w; }
         { int oq = 0; ioctl(med, 0x5411, &oq);    /* the earbuds fell behind: drop this packet instead of letting the delay grow */
-          if (oq > LAT_MAX) { seq++; ts += per * 128; continue; } }
-        if (write(med, pk, off) < 0) { if (errno == EAGAIN) continue; set_status("verbinding verbroken"); break; }
+          if (oq > LAT_MAX) { if (!drop_since) drop_since = now_ms(); else if (now_ms() - drop_since > 3000) { set_status("oortjes antwoorden niet meer"); break; }
+              seq++; ts += per * 128; continue; }
+          drop_since = 0; }
+        if (peer_gone) { set_status("idle"); break; }
+        { struct pollfd ef = { med, 0, 0 }; if (poll(&ef, 1, 0) > 0 && (ef.revents & (POLLERR | POLLHUP))) { set_status("idle"); break; } }
+        if (write(med, pk, off) < 0) { if (errno == EAGAIN || errno == EINTR) { if (++stalls >= 3) { set_status("oortjes antwoorden niet meer"); break; } continue; } set_status("verbinding verbroken"); break; }
+        stalls = 0;
         seq++; ts += per * 128;
         { static int dbg; if (++dbg % 100 == 0 && getenv("BTLAT")) { int inq = 0, outq = 0; if (src >= 0) ioctl(src, 0x541B, &inq); ioctl(med, 0x5411, &outq);
               fprintf(stderr, "pcm waiting %d B (%d ms), bt send queue %d B\n", inq, inq / 176, outq); } }
@@ -229,10 +264,13 @@ static void *stream_main(void *arg) {
 done:
     stream_on = 0;
     if (!strncmp(status_txt, "speelt", 6)) set_status("idle");
+    stream_alive = 0;
     return NULL;
 }
-static void stop_stream(void) { if (stream_run) { stream_run = 0; pthread_join(stream_th, NULL); } }
-static void start_stream(void) { stop_stream(); stream_run = 1; pthread_create(&stream_th, NULL, stream_main, NULL); }
+static void stop_stream(void) { if (stream_th_valid) { stream_run = 0; pthread_join(stream_th, NULL); stream_th_valid = 0; } }
+static void start_stream(void) { stop_stream(); stream_run = 1; peer_gone = 0; stream_th_valid = !pthread_create(&stream_th, NULL, stream_main, NULL); }
+
+#include "btmic.inc"
 
 /* ---------- commands ---------- */
 static void handle_cmd(char *line, FILE *out) {
@@ -245,7 +283,7 @@ static void handle_cmd(char *line, FILE *out) {
     else if (!strcmp(tok[0], "list")) {
         pthread_mutex_lock(&mu);
         for (int i = 0; i < ndev; i++) { if (!devs[i].seen && !devs[i].paired) continue; char as[20]; fmt_addr(devs[i].a, as);
-            fprintf(out, "DEV %s %d %d %d %d %s\n", as, devs[i].type, devs[i].rssi, devs[i].audio, devs[i].paired, devs[i].name[0] ? devs[i].name : "-"); }
+            fprintf(out, "DEV %s %d %d %d %d %d %s\n", as, devs[i].type, devs[i].rssi, devs[i].audio, devs[i].paired, devs[i].conn, devs[i].name[0] ? devs[i].name : "-"); }
         fprintf(out, "SCANNING %d\nEND\n", discovering); pthread_mutex_unlock(&mu);
     } else if (!strcmp(tok[0], "pair") && nt >= 2) {
         uint8_t p[8]; if (parse_addr(tok[1], p)) { fprintf(out, "ERR adres\n"); return; }
@@ -257,11 +295,20 @@ static void handle_cmd(char *line, FILE *out) {
     } else if (!strcmp(tok[0], "play") && nt >= 2) {
         if (parse_addr(tok[1], cur)) { fprintf(out, "ERR adres\n"); return; }
         use_tone = nt >= 3 && !strcmp(tok[2], "tone"); have_cur = 1; start_stream(); fprintf(out, "OK\n");
+    } else if (!strcmp(tok[0], "mic") && nt >= 2) {
+        if (!strcmp(tok[1], "on")) { mic_want_sco = 1; if (!have_cur) { fprintf(out, "ERR geen oortjes\n"); return; } start_mic(); fprintf(out, "OK\n"); }
+        else if (!strcmp(tok[1], "off")) { stop_mic(); fprintf(out, "OK\n"); }
+        else fprintf(out, "MIC %s on=%d peak=%d\n", mic_status, mic_on, mic_level);
     } else if (!strcmp(tok[0], "stop")) { stop_stream(); set_status("idle"); fprintf(out, "OK\n"); }
     else if (!strcmp(tok[0], "unpair") && nt >= 2) {
         uint8_t p[8]; if (parse_addr(tok[1], p)) { fprintf(out, "ERR adres\n"); return; }
         p[6] = 0; p[7] = 1; mcmd(0x001B, 0, p, 8); fprintf(out, "OK\n");
-    } else if (!strcmp(tok[0], "status")) { pthread_mutex_lock(&mu); fprintf(out, "STATUS %s\n", status_txt); pthread_mutex_unlock(&mu); }
+    } else if (!strcmp(tok[0], "status")) {
+        pthread_mutex_lock(&mu);
+        char st[110]; snprintf(st, sizeof st, "%s", status_txt);
+        if (!strcmp(st, "idle")) { snprintf(st, sizeof st, "niet verbonden"); for (int i = 0; i < ndev; i++) if (devs[i].conn && devs[i].paired) { snprintf(st, sizeof st, "verbonden met %s", devs[i].name[0] ? devs[i].name : "oortjes"); break; } }
+        else if (!strncmp(st, "speelt op ", 10)) { for (int i = 0; i < ndev; i++) if (!memcmp(devs[i].a, cur, 6) && devs[i].name[0]) { snprintf(st, sizeof st, "speelt op %s", devs[i].name); break; } }
+        fprintf(out, "STATUS %s\n", st); pthread_mutex_unlock(&mu); }
     else fprintf(out, "ERR onbekend commando\n");
 }
 
@@ -282,13 +329,16 @@ int main(int argc, char **argv) {
     mcmd(0x0005, 0, &one, 1); mcmd(0x000B, 0, &one, 1); mcmd(0x000D, 0, &one, 1); mcmd(0x0007, 0, &one, 1); mcmd(0x0009, 0, &one, 1);
     io = 1; mcmd(0x0018, 0, &io, 1);
     uint8_t nm[260] = {0}; strcpy((char *)nm, "HakimOS"); mcmd(0x000F, 0, nm, 260);
-    mgmt_pump(300); load_keys(); mgmt_pump(300);
+    mgmt_pump(300); load_keys(); load_names(); mgmt_pump(300);
     int ls = socket(AF_INET, SOCK_STREAM, 0); int on = 1; setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
     struct sockaddr_in la = { AF_INET, htons(PORT_CTL), { htonl(0x7f000001) } };
     if (bind(ls, (void *)&la, sizeof la) < 0 || listen(ls, 4) < 0) { perror("control socket"); return 1; }
     for (;;) {
         struct pollfd pf[2] = { { mg, POLLIN, 0 }, { ls, POLLIN, 0 } };
-        if (poll(pf, 2, 1000) <= 0) continue;
+        int pr = poll(pf, 2, 500);
+        if (names_dirty) save_names();
+        if (auto_due && now_ms() >= auto_due) { auto_due = 0; if (!stream_alive) { use_tone = 0; start_stream(); } if (!mic_on) { mic_want_sco = 0; start_mic(); } }
+        if (pr <= 0) continue;
         if (pf[0].revents & POLLIN) { uint8_t b[1100]; int n = read(mg, b, sizeof b); if (n >= 6) on_event(b, n); }
         if (pf[1].revents & POLLIN) {
             int c = accept(ls, NULL, NULL); if (c < 0) continue;

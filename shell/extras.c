@@ -1312,15 +1312,16 @@ static void bt_poll(lv_timer_t *t) {
     lv_obj_clean(b->list);
     int shown = 0;
     for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
-        char a[24], name[64]; int type, rssi, audio, paired;
-        if (sscanf(line, "DEV %23s %d %d %d %d %63[^\n]", a, &type, &rssi, &audio, &paired, name) != 6) continue;
+        char a[24], name[64]; int type, rssi, audio, paired, conn;
+        if (sscanf(line, "DEV %23s %d %d %d %d %d %63[^\n]", a, &type, &rssi, &audio, &paired, &conn, name) != 7) continue;
         if (!(type == 0 && (audio || paired))) continue;          /* earbuds and speakers are classic Bluetooth audio devices */
         char *args = malloc(40); snprintf(args, 40, "%s %d %d", a, type, paired);
         lv_obj_t *r = lv_button_create(b->list);
         lv_obj_set_size(r, lv_pct(100), 54); lv_obj_set_style_radius(r, 12, 0);
-        lv_obj_set_style_bg_color(r, lv_color_hex(paired ? 0x1d3b2a : 0x222a40), 0);
+        lv_obj_set_style_bg_color(r, lv_color_hex(conn ? 0x1d5a3a : (paired ? 0x2a2f3a : 0x222a40)), 0);
         lv_obj_add_event_cb(r, bt_row_cb, LV_EVENT_CLICKED, args);
-        char tx[120]; snprintf(tx, sizeof tx, "%s%s", strcmp(name, "-") ? name : a, paired ? "   (gekoppeld)" : "");
+        for (char *q = name; *q; q++) if ((unsigned char)q[0] == 0xE2 && (unsigned char)q[1] == 0x80 && ((unsigned char)q[2] == 0x99 || (unsigned char)q[2] == 0x98)) { q[0] = '\''; memmove(q + 1, q + 3, strlen(q + 3) + 1); }
+        char tx[120]; snprintf(tx, sizeof tx, "%s%s", strcmp(name, "-") ? name : "Bluetooth-apparaat", conn ? "   (verbonden)" : (paired ? "   (gekoppeld)" : ""));
         lv_obj_t *l = label(r, tx, &lv_font_montserrat_16, 0xffffff); lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
         shown++;
     }
