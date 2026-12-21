@@ -5,6 +5,7 @@
 #include "ws.h"
 #include "sound.h"
 #include "extras.h"
+#include "launcher.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -745,8 +746,17 @@ static void animate_meters(void) {
 static int sound_level;
 static int osd_unsent;
 #endif
+/* The cable is out: drop the Stream Deck UI (its widgets talk to the PC) before the home screen takes over. */
+static void teardown_ui(void) {
+    launcher_close_app();
+    extras_reset();
+    lv_obj_clean(lv_screen_active());
+    nW = nP = 0; status = NULL; tabstrip = NULL;
+}
+
 static void build_ui(cJSON *profile) {
     lv_obj_t *scr = lv_screen_active();
+    launcher_close_app();
     extras_reset();
     lv_obj_clean(scr);
     nW = nP = 0; status = NULL;
@@ -960,11 +970,16 @@ static void pump(int ms) {
     do {
         if (!ws_connected() && (last_try == 0 || lv_tick_elaps(last_try) > 1000)) {
             last_try = lv_tick_get();
-            ws_connect("127.0.0.1", 8787);
+            int port = 8787;
+#ifdef __linux__
+            { FILE *pf = fopen("/tmp/ws_port", "r"); if (pf) { int v = 0; if (fscanf(pf, "%d", &v) == 1 && v > 0) port = v; fclose(pf); } }   /* test hook: pretend the PC is gone */
+#endif
+            ws_connect("127.0.0.1", port);
         }
         while (ws_poll(msg, sizeof msg)) {
             cJSON *m = cJSON_Parse(msg);
             if (m && !strcmp(str(m, "type"), "profile")) {
+                launcher_remember_camera(cJSON_GetObjectItem(m, "profile"));
                 build_ui(cJSON_GetObjectItem(m, "profile"));
                 shown = -1;
             } else if (m && !strcmp(str(m, "type"), "image")) {
@@ -994,10 +1009,18 @@ static void pump(int ms) {
             }
             cJSON_Delete(m);
         }
-        if (status && shown != ws_connected()) {
+        {   /* cable out for a few seconds: Android-like home screen; PC back: Stream Deck again */
+            static uint32_t down_since;
+            if (ws_connected()) { down_since = 0; if (launcher_visible()) launcher_hide(); }
+            else {
+                if (!down_since) down_since = lv_tick_get() | 1;
+                if (!launcher_visible() && lv_tick_elaps(down_since) > 4000) { teardown_ui(); launcher_show(); }
+            }
+        }
+        if (shown != ws_connected() && (status || ws_connected() || shown == -1)) {
             shown = ws_connected();
-            if (shown) { send_hello(); show_page(page); }
-            lv_label_set_text(status, shown ? "verbonden" : "geen verbinding");
+            if (shown) { send_hello(); if (nP) show_page(page); }
+            if (status) lv_label_set_text(status, shown ? "verbonden" : "geen verbinding");
         }
 #ifdef __linux__
         volume_keys();
@@ -1101,6 +1124,7 @@ int main(int argc, char **argv) {
     sound_init();
 #endif
     values = cJSON_CreateObject();
+    launcher_init(SW, SH);
     COL_BG = 0x0b0b0d; COL_DIM = 0x8b8b94;
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);

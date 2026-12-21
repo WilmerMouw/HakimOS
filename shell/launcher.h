@@ -1,0 +1,11 @@
+#pragma once
+#include "lvgl.h"
+#include "cJSON.h"
+
+/* Android-like home screen for when the tablet is not connected to the PC (see launcher.c). */
+void launcher_init(int w, int h);
+void launcher_show(void);
+void launcher_hide(void);                       /* also closes an open app */
+int launcher_visible(void);
+void launcher_close_app(void);                  /* before the Stream Deck UI is rebuilt */
+void launcher_remember_camera(cJSON *profile); /* keeps the camera widget's Wi-Fi settings on the tablet */

@@ -28,7 +28,7 @@ shutil.copy(out / "cargo" / "release" / "tabdeck-agent.exe", out)
 
 lv = tp / "lvgl"
 srcs = sorted((lv / "src").rglob("*.c"))
-srcs += [root / "shell" / "main.c", root / "shell" / "ws.c", root / "shell" / "sound.c", root / "shell" / "extras.c", tp / "cJSON" / "cJSON.c"]
+srcs += [root / "shell" / "main.c", root / "shell" / "ws.c", root / "shell" / "sound.c", root / "shell" / "extras.c", root / "shell" / "launcher.c", tp / "cJSON" / "cJSON.c"]
 args = ["-target", "x86_64-windows-gnu", "-O2", "-fno-sanitize=undefined", "-DLV_CONF_INCLUDE_SIMPLE",
         "-Ishell", "-Ishell/third_party/lvgl", "-Ishell/third_party/cJSON"]
 # relative paths: absolute ones can exceed MAX_PATH inside LVGL
