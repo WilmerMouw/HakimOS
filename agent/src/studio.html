@@ -519,7 +519,7 @@ function kindOf(a) {
   if (a === "volume.mute_toggle" || a === "mic.mute_toggle" || a === "system.lock") return a;
   if (a.startsWith("cmd:")) return "cmd";
   if (a.startsWith("ps:")) return "ps";
-  if (a === "aout.next" || a === "share.open") return a;
+  if (a === "aout.next" || a === "share.open" || a === "webcam.toggle") return a;
   if (a.startsWith("run:http")) return "web";
   if (a.startsWith("run:")) return "program";
   if (a.startsWith("keys:media_")) return "media";
@@ -857,7 +857,7 @@ function renderInspector0() {
     const kind = kindOf(w.action);
     const defaults = { "slider.mute":"slider.mute:volume", web:"run:https://", program:"run:notepad.exe", cmd:"cmd:ipconfig /flushdns", ps:"ps:Get-Date", media:"keys:media_play", keys:"keys:ctrl+c" };
     box.append(field("Wat doet hij", select([
-      ["web","Website openen"],["program","Programma openen"],["cmd","Commando uitvoeren (cmd)"],["ps","Commando uitvoeren (PowerShell)"],["aout.next","Geluid wisselen (box / koptelefoon)"],["share.open","Tabletscherm delen in Discord"],["keys","Sneltoets"],["media","Muziek bedienen"],
+      ["web","Website openen"],["program","Programma openen"],["cmd","Commando uitvoeren (cmd)"],["ps","Commando uitvoeren (PowerShell)"],["aout.next","Geluid wisselen (box / koptelefoon)"],["share.open","Tabletscherm delen in Discord"],["webcam.toggle","Tabletcamera als webcam aan/uit"],["keys","Sneltoets"],["media","Muziek bedienen"],
       ["slider.mute","Slider muten (met eigen knop)"],["volume.mute_toggle","Geluid aan / uit"],["mic.mute_toggle","Microfoon aan / uit"],["system.lock","Pc vergrendelen"],
     ], kind, v => edit(() => setAction(w, defaults[v] || v)))));
     if (kind === "cmd" || kind === "ps") {
@@ -871,6 +871,8 @@ function renderInspector0() {
       box.append(el("div", { className:"hint", textContent:"Tik: de gekozen slider gaat helemaal naar 0 (gedempt). Tik nog eens: hij gaat terug naar het niveau van daarvoor. Zet deze knop waar je wilt en maak hem zo groot als je wilt, bijvoorbeeld naast de slider." }));
     } else if (kind === "share.open") {
       box.append(el("div", { className:"hint", textContent:"Opent een venster 'HakimOS tablet' op je pc met wat er op de tablet te zien is. Deel dat venster in Discord: Scherm delen, tabblad Vensters. Het beeld loopt maar zolang dat venster open staat (ongeveer 6 beelden per seconde)." }));
+    } else if (kind === "webcam.toggle") {
+      box.append(el("div", { className:"hint", textContent:"Tik: OBS start onzichtbaar op de achtergrond en zet de virtuele camera aan. Kies in Discord 'OBS Virtual Camera'. Tik nog eens: OBS wordt weer afgesloten en het geheugen is vrij. Heb je OBS zelf open staan, dan wordt dat ook afgesloten." }));
     } else if (kind === "aout.next") {
       box.append(el("div", { className:"hint", textContent:"Wisselt het geluid van je pc naar het volgende apparaat (bijvoorbeeld koptelefoon, luidsprekers of monitor). Voor een lijst om uit te kiezen: voeg de widget Geluidsuitgang toe." }));
     } else if (kind === "web" || kind === "program") {

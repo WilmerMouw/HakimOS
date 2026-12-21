@@ -70,6 +70,7 @@ pub fn handle(action: &str, value: Option<f64>) -> Option<Result<(), String>> {
             Some(set_output(next))
         }
         "share.open" => Some(open_share()),
+        "webcam.toggle" => Some(crate::webcam::toggle()),
         a if a.starts_with("cmd:") => Some(run_command(&a[4..], false)),
         a if a.starts_with("ps:") => Some(run_command(&a[3..], true)),
         _ => None,

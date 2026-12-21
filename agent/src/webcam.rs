@@ -75,16 +75,17 @@ pub const PAGE: &str = r#"<!doctype html><html lang="nl"><meta charset="utf-8"><
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh;object-fit:contain}</style>
 <canvas id="c" width="640" height="480"></canvas>
 <script>
-const c=document.getElementById("c"),g=c.getContext("2d"),q=new URLSearchParams(location.search),
+let img=null;const c=document.getElementById("c"),g=c.getContext("2d"),q=new URLSearchParams(location.search),
   cam=location.pathname.endsWith("/rear")?"rear":"front";
 if(q.get("mirror")==="1")c.style.transform="scaleX(-1)";
 async function tick(){
   try{
-    const r=await fetch("/webcam/"+cam+"/frame",{cache:"no-store"}),b=new DataView(await r.arrayBuffer());
+    const r=await fetch("/webcam/"+cam+"/frame",{cache:"no-store"}),buf=await r.arrayBuffer(),b=new DataView(buf);
     const w=b.getUint32(0,true),h=b.getUint32(4,true);
     if(w&&h&&b.byteLength>=8+w*h*2){
-      const img=g.createImageData(w,h),d=img.data;
-      for(let i=0,o=8;i<w*h;i++,o+=2){const p=b.getUint16(o,true);
+      if(!img||img.width!==w||img.height!==h){img=g.createImageData(w,h);}
+      const d=img.data,px=new Uint16Array(buf,8,w*h);
+      for(let i=0;i<w*h;i++){const p=px[i];
         d[i*4]=(p>>8&0xF8)|(p>>13);d[i*4+1]=(p>>3&0xFC)|(p>>9&3);d[i*4+2]=(p<<3&0xF8)|(p>>2&7);d[i*4+3]=255}
       g.putImageData(img,0,0);
     }
@@ -93,3 +94,40 @@ async function tick(){
 }
 tick();
 </script></html>"#;
+
+const SCENE: &str = r#"{"name":"HakimOS","current_scene":"Tablet","current_program_scene":"Tablet","scene_order":[{"name":"Tablet"}],"sources":[{"id":"browser_source","name":"Tabletcamera","versioned_id":"browser_source","settings":{"url":"http://127.0.0.1:8788/webcam/front","width":640,"height":480,"fps":20,"shutdown":false,"restart_when_active":false},"enabled":true,"muted":true,"volume":1.0},{"id":"scene","name":"Tablet","versioned_id":"scene","settings":{"id_counter":1,"items":[{"name":"Tabletcamera","source_uuid":"","id":1,"visible":true,"locked":false,"pos":{"x":0.0,"y":0.0},"scale":{"x":1.0,"y":1.0},"bounds_type":0,"bounds":{"x":0.0,"y":0.0},"align":5}]},"enabled":true,"muted":false,"volume":1.0}],"groups":[],"transitions":[],"quick_transitions":[]}"#;
+const PROFILE: &str = "[General]\nName=HakimOS\n\n[Video]\nBaseCX=640\nBaseCY=480\nOutputCX=640\nOutputCY=480\nFPSType=0\nFPSCommon=30\n";
+
+#[cfg(windows)]
+fn obs_running() -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq obs64.exe", "/NH"]).creation_flags(0x0800_0000).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("obs64.exe")).unwrap_or(false)
+}
+
+/// Button "Webcam aan/uit": starts OBS hidden in the tray with the tablet camera and its virtual camera on, or closes OBS again.
+#[cfg(windows)]
+pub fn toggle() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    if obs_running() {
+        let _ = std::process::Command::new("taskkill").args(["/IM", "obs64.exe"]).creation_flags(0x0800_0000).output();
+        return Ok(());
+    }
+    let dir = ["ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(|k| std::env::var(k).ok())
+        .map(|p| std::path::PathBuf::from(p).join("obs-studio/bin/64bit")).find(|p| p.join("obs64.exe").exists())
+        .ok_or("OBS Studio is niet geinstalleerd (winget install OBSProject.OBSStudio)")?;
+    let base = std::path::PathBuf::from(std::env::var("APPDATA").map_err(|e| e.to_string())?).join("obs-studio/basic");
+    let _ = std::fs::create_dir_all(base.join("scenes"));
+    let _ = std::fs::create_dir_all(base.join("profiles/HakimOS"));
+    let _ = std::fs::write(base.join("scenes/HakimOS.json"), SCENE);
+    if !base.join("profiles/HakimOS/basic.ini").exists() {
+        let _ = std::fs::write(base.join("profiles/HakimOS/basic.ini"), PROFILE);
+    }
+    std::process::Command::new(dir.join("obs64.exe")).current_dir(&dir)
+        .args(["--profile", "HakimOS", "--collection", "HakimOS", "--startvirtualcam", "--minimize-to-tray", "--disable-shutdown-check"])
+        .creation_flags(0x0800_0000).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+#[cfg(not(windows))]
+pub fn toggle() -> Result<(), String> {
+    Err("webcam: alleen op Windows".into())
+}

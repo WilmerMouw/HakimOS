@@ -452,7 +452,7 @@ fn serve(stream: TcpStream) {
                     let r = if a == "sound.volume" {
                         set_sound_volume(v["value"].as_f64())
                     } else if (sysx::is_widget_action(a) && has_widget(&profile, sysx::widget_for(a)))
-                        || (allowed(&profile, a) && (a.starts_with("cmd:") || a.starts_with("ps:") || a == "aout.next" || a == "share.open"))
+                        || (allowed(&profile, a) && (a.starts_with("cmd:") || a.starts_with("ps:") || a == "aout.next" || a == "share.open" || a == "webcam.toggle"))
                     {
                         sysx::handle(a, v["value"].as_f64()).unwrap_or(Ok(()))
                     } else if allowed(&profile, a) {
