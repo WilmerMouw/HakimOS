@@ -636,7 +636,7 @@ static void mr_open(mirror_t *m) {
     inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return; }
     char req[720];
-    int n = m->port ? snprintf(req, sizeof req, "%s", m->req) : snprintf(req, sizeof req, "MIRROR %d %d %d %d\n", m->w, m->h, m->fps, m->mon);
+    int n = m->port ? snprintf(req, sizeof req, "%s", m->req) : snprintf(req, sizeof req, "MIRROR %d %d %d %d P\n", m->w, m->h, m->fps, m->mon);
     if (send(fd, req, n, 0) != n) { close(fd); return; }
     int big = 1 << 20;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);

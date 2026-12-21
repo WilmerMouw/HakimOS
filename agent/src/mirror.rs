@@ -16,7 +16,7 @@ pub fn serve() {
     }
 }
 
-fn request(s: &mut TcpStream) -> Option<(i32, i32, u64, usize)> {
+fn request(s: &mut TcpStream) -> Option<(i32, i32, u64, usize, bool)> {
     s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
     let mut line = vec![];
     let mut b = [0u8; 1];
@@ -29,16 +29,16 @@ fn request(s: &mut TcpStream) -> Option<(i32, i32, u64, usize)> {
     }
     let t = String::from_utf8(line).ok()?;
     let p: Vec<&str> = t.split_whitespace().collect();
-    if p.len() != 5 || p[0] != "MIRROR" {
+    if !(p.len() == 5 || (p.len() == 6 && p[5] == "P")) || p[0] != "MIRROR" {
         return None;
     }
     let (w, h): (i32, i32) = (p[1].parse().ok()?, p[2].parse().ok()?);
     let (fps, mon): (u64, usize) = (p[3].parse().ok()?, p[4].parse().ok()?);
-    ((64..=4096).contains(&w) && (64..=2560).contains(&h) && (1..=60).contains(&fps) && (1..=9).contains(&mon)).then_some((w, h, fps, mon))
+    ((64..=4096).contains(&w) && (64..=2560).contains(&h) && (1..=60).contains(&fps) && (1..=9).contains(&mon)).then_some((w, h, fps, mon, p.len() == 6))
 }
 
 fn client(mut s: TcpStream) {
-    let Some((w, h, fps, mon)) = request(&mut s) else { return };
+    let Some((w, h, fps, mon, partial)) = request(&mut s) else { return };
     let _ = s.set_nodelay(true);
     let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
     let Some(mut cap) = Capture::new(w, h, mon) else { return };
@@ -68,7 +68,7 @@ fn client(mut s: TcpStream) {
             }
         }
         let changed = r0 != usize::MAX;
-        let full = frame_no % 120 == 0 || rect != last_rect || (changed && (r1 + 1 - r0) * 10 > h as usize * 8);
+        let full = !partial || frame_no % 120 == 0 || rect != last_rect || (changed && (r1 + 1 - r0) * 10 > h as usize * 8);
         let sent = if full {
             out[..4].copy_from_slice(&((w * h * 2) as u32).to_le_bytes());
             for (i, v) in [rect.0, rect.1, rect.2, rect.3].iter().enumerate() {
