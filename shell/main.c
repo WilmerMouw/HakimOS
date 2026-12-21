@@ -1088,6 +1088,7 @@ static void power_off(lv_event_t *e) {
     (void)e;
     int fd = open(device_path("backlight"), O_WRONLY);
     if (fd >= 0) { write(fd, "0", 1); close(fd); }
+    if (system("mount -o remount,rw /mnt/tabdata 2>/dev/null")) {}
     { FILE *fl = fopen("/mnt/tabdata/off", "w"); if (fl) fclose(fl); }   /* with a cable in, the boot script stays dark until the power key */
     sync();
     system("reboot -p");

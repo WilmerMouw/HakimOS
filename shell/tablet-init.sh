@@ -3,10 +3,25 @@
 setprop sys.usb.config adb
 sleep 3
 echo 200 > /sys/class/backlight/backlight/brightness
+# "Off": with a cable in the tablet cannot really power down (it boots again), so after Uitzetten it stays dark and idle until the power key.
+mkdir -p /mnt/tabdata; mount -t ext4 -o ro /dev/block/mmcblk0p26 /mnt/tabdata 2>/dev/null
+if [ -f /mnt/tabdata/off ]; then
+    plugged=0; n=0
+    while [ $plugged = 0 ] && [ $n -lt 16 ]; do
+        [ "$(cat /sys/class/power_supply/smb347-usb/online 2>/dev/null)" = 1 ] && plugged=1
+        [ $plugged = 0 ] && sleep 0.5; n=$((n+1))
+    done
+    if [ $plugged = 1 ]; then
+        echo 0 > /sys/class/backlight/backlight/brightness
+        dd if=/dev/input/event0 bs=24 count=1 of=/dev/null 2>/dev/null   # sc8830-keypad: blocks until the power key
+        echo 200 > /sys/class/backlight/backlight/brightness
+    fi
+    mount -o remount,rw /mnt/tabdata 2>/dev/null; rm -f /mnt/tabdata/off; sync; mount -o remount,ro /mnt/tabdata 2>/dev/null
+fi
 # Bluetooth: the kernel modules and the chip firmware live on the data partition (there is no room for them in the image)
 (
     mkdir -p /mnt/tabdata
-    if mount -t ext4 -o ro /dev/block/mmcblk0p26 /mnt/tabdata 2>/dev/null && [ -f /mnt/tabdata/bt/bluetooth.ko ]; then
+    if { grep -q /mnt/tabdata /proc/mounts || mount -t ext4 -o ro /dev/block/mmcblk0p26 /mnt/tabdata 2>/dev/null; } && [ -f /mnt/tabdata/bt/bluetooth.ko ]; then
         echo /mnt/tabdata/bt/fw > /sys/module/firmware_class/parameters/path
         for m in kpp ecc ecdh_generic bluetooth btbcm hci_uart; do insmod /mnt/tabdata/bt/$m.ko; done
         for m in hidp rfcomm bnep; do insmod /mnt/tabdata/bt/$m.ko; done
