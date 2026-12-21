@@ -186,6 +186,22 @@ fn state() -> Value {
     json!({"type": "state", "values": m})
 }
 
+/// The PC's wall-clock time as seconds, counted as if the local time were UTC (the tablet runs in UTC).
+#[cfg(windows)]
+fn local_epoch() -> i64 {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let (y, m, d) = (t.wYear as i64, t.wMonth as i64, t.wDay as i64);
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    days * 86400 + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
+}
+#[cfg(not(windows))]
+fn local_epoch() -> i64 { 0 }
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -273,6 +289,7 @@ fn serve(stream: TcpStream) {
     let mut next_levels = Instant::now();
     let mut levels_sent = Value::Null;
     let mut next_fg = Instant::now();
+    let mut next_time = Instant::now();
     let mut next_cover = Instant::now();
     let mut cover_sent: Option<Option<SystemTime>> = None;
     let mut last_fg: Option<String> = None;
@@ -361,6 +378,12 @@ fn serve(stream: TcpStream) {
                     }
                     cover_sent = Some(stamp);
                 }
+            }
+        }
+        if Instant::now() >= next_time {
+            next_time = Instant::now() + Duration::from_secs(20);
+            if ws.send(Message::Text(json!({"type": "time", "t": local_epoch()}).to_string())).is_err() {
+                break;
             }
         }
         if Instant::now() >= next_fg {

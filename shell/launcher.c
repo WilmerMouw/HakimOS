@@ -16,13 +16,14 @@ void launcher_hide(void) {}
 int launcher_visible(void) { return 0; }
 void launcher_close_app(void) {}
 void launcher_remember_camera(cJSON *profile) { (void)profile; }
+void hud_text(char *out, int n) { if (n > 0) out[0] = 0; }
 #else
 #include <sys/mount.h>
 #include <time.h>
 #include <unistd.h>
 
 #define CONF "/mnt/tabdata/cam.conf"
-static lv_obj_t *root, *home, *appv, *appbody, *clock_l, *apptitle;
+static lv_obj_t *root, *home, *appv, *appbody, *clock_l, *apptitle, *bat_l;
 static int SW_, SH_;
 static lv_timer_t *clock_t_;
 
@@ -69,6 +70,24 @@ void launcher_remember_camera(cJSON *profile) {
     if (f) { fprintf(f, "%s\n%s\n%s\n%d\n", nw.ssid, nw.pass, nw.url, nw.fps); fclose(f); }
     sync();
     mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+}
+
+/* ---------- clock + battery ---------- */
+static int read_int(const char *path, int def) {
+    FILE *f = fopen(path, "r"); int v = def; if (f) { if (fscanf(f, "%d", &v) != 1) v = def; fclose(f); } return v;
+}
+static void battery_text(char *out, int n) {
+    int cap = read_int("/sys/class/power_supply/battery/capacity", -1);
+    if (cap < 0) { out[0] = 0; return; }
+    char st[24] = ""; FILE *f = fopen("/sys/class/power_supply/battery/status", "r");
+    if (f) { if (fscanf(f, "%23s", st) != 1) st[0] = 0; fclose(f); }
+    const char *sym = cap > 85 ? LV_SYMBOL_BATTERY_FULL : cap > 60 ? LV_SYMBOL_BATTERY_3 : cap > 35 ? LV_SYMBOL_BATTERY_2 : cap > 12 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
+    snprintf(out, n, "%s%s %d%%", !strcmp(st, "Charging") ? LV_SYMBOL_CHARGE " " : "", sym, cap);
+}
+void hud_text(char *out, int n) {
+    char b[48]; battery_text(b, sizeof b); time_t now = time(NULL); char t[16] = "";
+    if (now >= 1700000000) { struct tm tmv; localtime_r(&now, &tmv); snprintf(t, sizeof t, "%02d:%02d   ", tmv.tm_hour, tmv.tm_min); }
+    snprintf(out, n, "%s%s", t, b);
 }
 
 /* ---------- UI helpers ---------- */
@@ -125,9 +144,10 @@ static void tile(lv_obj_t *p, int x, int y, const char *symbol, const char *name
 
 static void clock_tick(lv_timer_t *t) {
     (void)t; time_t now = time(NULL);
+    char b[48]; battery_text(b, sizeof b); if (bat_l) lv_label_set_text(bat_l, b);
     if (now < 1700000000) { lv_label_set_text(clock_l, "HakimOS"); return; }       /* clock never set (no RTC): show the name */
-    struct tm tmv; localtime_r(&now, &tmv); char b[16]; snprintf(b, sizeof b, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
-    lv_label_set_text(clock_l, b);
+    struct tm tmv; localtime_r(&now, &tmv); char c[16]; snprintf(c, sizeof c, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+    lv_label_set_text(clock_l, c);
 }
 
 void launcher_init(int w, int h) {
@@ -144,6 +164,7 @@ void launcher_init(int w, int h) {
     lv_obj_set_style_bg_opa(glow, 0, 0); lv_obj_set_style_shadow_width(glow, 380, 0); lv_obj_set_style_shadow_spread(glow, 120, 0);
     lv_obj_set_style_shadow_color(glow, lv_color_hex(0x2f6bff), 0); lv_obj_set_style_shadow_opa(glow, 70, 0);
     clock_l = lbl(home, "HakimOS", &lv_font_montserrat_48, 0xffffff); lv_obj_set_pos(clock_l, 48, 36);
+    bat_l = lbl(home, "", &lv_font_montserrat_28, 0xcbd5e1); lv_obj_align(bat_l, LV_ALIGN_TOP_RIGHT, -48, 44);
     lv_obj_t *sub = lbl(home, "Los van de pc", &lv_font_montserrat_20, 0x8b93a7); lv_obj_set_pos(sub, 52, 98);
     tile(home, 64, 190, LV_SYMBOL_EYE_OPEN, "Lahoux", 0xff9d3c, 0xe5311f, 0);
     tile(home, 254, 190, LV_SYMBOL_BLUETOOTH, "Bluetooth", 0x4aa3ff, 0x2f47e8, 1);
@@ -159,7 +180,7 @@ void launcher_init(int w, int h) {
     lv_obj_center(lbl(back, LV_SYMBOL_LEFT "  Home", &lv_font_montserrat_20, 0xffffff));
     apptitle = lbl(bar, "", &lv_font_montserrat_20, 0x9ca3af); lv_obj_align(apptitle, LV_ALIGN_RIGHT_MID, -24, 0);
 
-    clock_t_ = lv_timer_create(clock_tick, 20000, NULL); clock_tick(NULL);
+    clock_t_ = lv_timer_create(clock_tick, 10000, NULL); clock_tick(NULL);
 }
 void launcher_show(void) { if (!root) return; lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(root); clock_tick(NULL); }
 void launcher_hide(void) { if (!root) return; launcher_close_app(); lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN); }

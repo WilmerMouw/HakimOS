@@ -8,6 +8,9 @@
 #include "launcher.h"
 #include <math.h>
 #include <stdio.h>
+#ifdef __linux__
+#include <sys/time.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -754,6 +757,13 @@ static void teardown_ui(void) {
     nW = nP = 0; status = NULL; tabstrip = NULL;
 }
 
+static void update_status(void) {
+    if (!status) return;
+    char h[96], b[160]; hud_text(h, sizeof h);
+    snprintf(b, sizeof b, "%s\n%s", h, ws_connected() ? "verbonden" : "geen verbinding");
+    lv_label_set_text(status, b);
+}
+
 static void build_ui(cJSON *profile) {
     lv_obj_t *scr = lv_screen_active();
     launcher_close_app();
@@ -858,7 +868,9 @@ static void build_ui(cJSON *profile) {
         COL_CARD = s_card; COL_TEXT = s_text; COL_ACCENT = s_acc; COL_DIM = s_dim;
     }
     status = text(scr, "", &lv_font_montserrat_20, COL_DIM);
-    lv_obj_align(status, LV_ALIGN_TOP_RIGHT, -gap * 2, gap + 14);
+    lv_obj_set_style_text_align(status, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(status, LV_ALIGN_TOP_RIGHT, -gap * 2, gap + 2);
+    update_status();
     extras_profile(profile, SW, SH);
     if (nP) show_page(page);
     refresh();
@@ -1016,6 +1028,12 @@ static void pump(int ms) {
                     acc = na; memcpy(acc + alen, d, dl); alen += dl; acc[alen] = 0;
                     if (num(m, "i", 0) + 1 >= num(m, "n", 1)) { add_image(str(m, "id"), acc); free(acc); acc = NULL; alen = 0; }
                 }
+            } else if (m && !strcmp(str(m, "type"), "time")) {
+#ifdef __linux__
+                long t = (long)num(m, "t", 0); struct timeval tv; gettimeofday(&tv, NULL);
+                if (t > 1700000000 && labs(t - (long)tv.tv_sec) > 2) { tv.tv_sec = t; tv.tv_usec = 0; settimeofday(&tv, NULL); }
+#endif
+                update_status();
             } else if (m && !strcmp(str(m, "type"), "cover")) {
                 extras_cover(str(m, "data"));
             } else if (m && !strcmp(str(m, "type"), "levels")) {
@@ -1032,6 +1050,7 @@ static void pump(int ms) {
             }
             cJSON_Delete(m);
         }
+        {   static uint32_t hud_t; if (!hud_t || lv_tick_elaps(hud_t) > 10000) { hud_t = lv_tick_get() | 1; update_status(); } }
         {   /* cable out for a few seconds: Android-like home screen; PC back: Stream Deck again */
             static uint32_t down_since;
             if (pc_up()) { down_since = 0; if (launcher_visible()) launcher_hide(); }
@@ -1043,7 +1062,7 @@ static void pump(int ms) {
         if (shown != pc_up() && (status || ws_connected() || shown == -1)) {
             shown = pc_up();
             if (shown) { send_hello(); if (nP) show_page(page); }
-            if (status) lv_label_set_text(status, shown ? "verbonden" : "geen verbinding");
+            update_status();
         }
 #ifdef __linux__
         volume_keys();
