@@ -67,21 +67,25 @@ static void set_status(const char *fmt, ...) {
 }
 
 /* ---------- management interface ---------- */
+#ifndef USERBT
 static void mcmd(uint16_t op, uint16_t idx, const void *p, uint16_t n) {
     uint8_t b[600]; memcpy(b, &op, 2); memcpy(b + 2, &idx, 2); memcpy(b + 4, &n, 2); if (n) memcpy(b + 6, p, n);
     if (write(mg, b, 6 + n) < 0) perror("mgmt write");
 }
+#endif
 static dev_t_ *find_dev(const uint8_t *a, int type, int create) {
     for (int i = 0; i < ndev; i++) if (!memcmp(devs[i].a, a, 6) && (devs[i].type == type)) return &devs[i];
     if (!create || ndev >= 48) return NULL;
     dev_t_ *d = &devs[ndev++]; memset(d, 0, sizeof *d); memcpy(d->a, a, 6); d->type = type; return d;
 }
+#ifndef USERBT
 static void save_key(const uint8_t *k) {   /* k: addr(6) type(1) key_type(1) value(16) pin_len(1) */
     mount(NULL, "/mnt/tabdata", NULL, MS_REMOUNT, NULL);
     FILE *f = fopen(KEYFILE, "ab"); if (f) { fwrite(k, 1, 25, f); fclose(f); }
     sync();
     mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
 }
+#endif
 #define NAMEFILE "/mnt/tabdata/bt/names.txt"
 static void save_names(void) {
     char buf[48 * 80]; int n = 0;
@@ -89,9 +93,14 @@ static void save_names(void) {
     for (int i = 0; i < ndev && n < (int)sizeof buf - 90; i++) if (devs[i].paired && devs[i].name[0] && devs[i].type == 0) {
         char as[20]; fmt_addr(devs[i].a, as); n += sprintf(buf + n, "%s %s\n", as, devs[i].name); }
     names_dirty = 0; pthread_mutex_unlock(&mu);
+#ifndef USERBT
     mount(NULL, "/mnt/tabdata", NULL, MS_REMOUNT, NULL);
+#endif
     FILE *f = fopen(NAMEFILE, "wb"); if (f) { fwrite(buf, 1, n, f); fclose(f); }
-    sync(); mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+    sync();
+#ifndef USERBT
+    mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+#endif
 }
 static void load_names(void) {
     FILE *f = fopen(NAMEFILE, "rb"); if (!f) return; char l[120];
@@ -99,6 +108,7 @@ static void load_names(void) {
         dev_t_ *d = find_dev(a, 0, 1); char *nm = l + strlen(as) + 1; nm[strcspn(nm, "\r\n")] = 0; if (d) { d->paired = 1; snprintf(d->name, sizeof d->name, "%s", nm); } }
     fclose(f);
 }
+#ifndef USERBT
 static void load_keys(void) {
     FILE *f = fopen(KEYFILE, "rb"); if (!f) return;
     uint8_t body[3 + 25 * 20]; uint16_t cnt = 0; uint8_t k[25];
@@ -107,6 +117,7 @@ static void load_keys(void) {
     fclose(f); if (!cnt) return;
     body[0] = 0; memcpy(body + 1, &cnt, 2); mcmd(0x0012, 0, body, 3 + 25 * cnt);
 }
+#endif
 static void parse_eir(dev_t_ *d, const uint8_t *e, int len) {
     for (int i = 0; i + 1 < len && e[i];) {
         int l = e[i], t = e[i + 1];
@@ -117,6 +128,7 @@ static void parse_eir(dev_t_ *d, const uint8_t *e, int len) {
         i += l + 1;
     }
 }
+#ifndef USERBT
 static void on_event(const uint8_t *b, int n) {
     uint16_t ev = b[0] | b[1] << 8, len = b[4] | b[5] << 8; const uint8_t *p = b + 6; (void)n;
     pthread_mutex_lock(&mu);
@@ -149,6 +161,10 @@ static void mgmt_pump(int ms) {
     while (poll(&pf, 1, ms) > 0) { uint8_t b[1100]; int n = read(mg, b, sizeof b); if (n >= 6) on_event(b, n); ms = 0; }
 }
 
+#endif
+#ifdef USERBT
+#include "btstack.inc"
+#else
 /* ---------- AVDTP / A2DP ---------- */
 static int l2_connect(const uint8_t *addr, uint16_t psm) {
     int s = socket(AF_BT, SOCK_SEQPACKET, 0); if (s < 0) return -1;
@@ -158,6 +174,7 @@ static int l2_connect(const uint8_t *addr, uint16_t psm) {
     if (connect(s, (void *)&a, sizeof a) < 0) { close(s); return -1; }
     return s;
 }
+#endif
 static int tlabel = 1;
 /* send a command, wait for its answer; returns the length of the answer parameters or -1 (reject) */
 static int avdtp(int s, uint8_t sig, const uint8_t *par, int pl, uint8_t *out, int outmax) {
@@ -270,7 +287,11 @@ done:
 static void stop_stream(void) { if (stream_th_valid) { stream_run = 0; pthread_join(stream_th, NULL); stream_th_valid = 0; } }
 static void start_stream(void) { stop_stream(); stream_run = 1; peer_gone = 0; stream_th_valid = !pthread_create(&stream_th, NULL, stream_main, NULL); }
 
+#ifdef USERBT
+static volatile int mic_run, mic_on, mic_want_sco; static volatile int mic_level; static char mic_status[96] = "niet beschikbaar"; static void start_mic(void) {} static void stop_mic(void) {}
+#else
 #include "btmic.inc"
+#endif
 
 /* ---------- commands ---------- */
 static void handle_cmd(char *line, FILE *out) {
@@ -278,8 +299,18 @@ static void handle_cmd(char *line, FILE *out) {
     if (!nt) return;
     if (!strcmp(tok[0], "scan")) {
         pthread_mutex_lock(&mu); for (int i = 0; i < ndev; i++) devs[i].seen = 0; pthread_mutex_unlock(&mu);
+#ifdef USERBT
+        bt_scan(); fprintf(out, "OK\n");
+#else
         uint8_t t = 7; mcmd(0x0024, 0, &t, 1); mgmt_pump(200); mcmd(0x0023, 0, &t, 1); fprintf(out, "OK\n");
-    } else if (!strcmp(tok[0], "stopscan")) { uint8_t t = 7; mcmd(0x0024, 0, &t, 1); fprintf(out, "OK\n"); }
+#endif
+    } else if (!strcmp(tok[0], "stopscan")) {
+#ifdef USERBT
+        bt_stopscan();
+#else
+        uint8_t t = 7; mcmd(0x0024, 0, &t, 1);
+#endif
+        fprintf(out, "OK\n"); }
     else if (!strcmp(tok[0], "list")) {
         pthread_mutex_lock(&mu);
         for (int i = 0; i < ndev; i++) { if (!devs[i].seen && !devs[i].paired) continue; char as[20]; fmt_addr(devs[i].a, as);
@@ -288,10 +319,14 @@ static void handle_cmd(char *line, FILE *out) {
     } else if (!strcmp(tok[0], "pair") && nt >= 2) {
         uint8_t p[8]; if (parse_addr(tok[1], p)) { fprintf(out, "ERR adres\n"); return; }
         p[6] = nt >= 3 ? atoi(tok[2]) : 0; p[7] = 1;
+#ifdef USERBT
+        fprintf(out, bt_pair(p) ? "OK\n" : "ERR koppelen mislukt\n");
+#else
         uint8_t t = 7; mcmd(0x0024, 0, &t, 1);                   /* stop scanning first, pairing is more reliable */
         pair_wait_ok = 0; mcmd(0x0019, 0, p, 8);
         for (int i = 0; i < 300 && !pair_wait_ok; i++) mgmt_pump(100);
         fprintf(out, pair_wait_ok == 1 ? "OK\n" : "ERR koppelen mislukt\n");
+#endif
     } else if (!strcmp(tok[0], "play") && nt >= 2) {
         if (parse_addr(tok[1], cur)) { fprintf(out, "ERR adres\n"); return; }
         use_tone = nt >= 3 && !strcmp(tok[2], "tone"); have_cur = 1; start_stream(); fprintf(out, "OK\n");
@@ -299,10 +334,22 @@ static void handle_cmd(char *line, FILE *out) {
         if (!strcmp(tok[1], "on")) { mic_want_sco = 1; if (!have_cur) { fprintf(out, "ERR geen oortjes\n"); return; } start_mic(); fprintf(out, "OK\n"); }
         else if (!strcmp(tok[1], "off")) { stop_mic(); fprintf(out, "OK\n"); }
         else fprintf(out, "MIC %s on=%d peak=%d\n", mic_status, mic_on, mic_level);
+#ifdef USERBT
+    } else if (!strcmp(tok[0], "raw") && nt >= 2) {      /* debugging: raw HCI command, "raw <opcode hex> <param hex>" */
+        uint8_t pr[255]; int pn = 0; unsigned op = strtoul(tok[1], NULL, 16);
+        if (nt >= 3) for (const char *h = tok[2]; h[0] && h[1] && pn < 255; h += 2) { unsigned v; sscanf(h, "%2x", &v); pr[pn++] = v; }
+        hci_cmd(op, pr, pn); fprintf(out, "OK\n");
+#endif
     } else if (!strcmp(tok[0], "stop")) { stop_stream(); set_status("idle"); fprintf(out, "OK\n"); }
     else if (!strcmp(tok[0], "unpair") && nt >= 2) {
         uint8_t p[8]; if (parse_addr(tok[1], p)) { fprintf(out, "ERR adres\n"); return; }
-        p[6] = 0; p[7] = 1; mcmd(0x001B, 0, p, 8); fprintf(out, "OK\n");
+        p[6] = 0; p[7] = 1;
+#ifdef USERBT
+        bt_unpair(p);
+#else
+        mcmd(0x001B, 0, p, 8);
+#endif
+        fprintf(out, "OK\n");
     } else if (!strcmp(tok[0], "status")) {
         pthread_mutex_lock(&mu);
         char st[110]; snprintf(st, sizeof st, "%s", status_txt);
@@ -323,6 +370,9 @@ int main(int argc, char **argv) {
     if (argc > 1) return client(argc, argv);
     signal(SIGPIPE, SIG_IGN);
     if (getenv("BTLATMAX")) LAT_MAX = atoi(getenv("BTLATMAX"));
+#ifdef USERBT
+    if (bt_init()) { fprintf(stderr, "bluetooth chip did not start\n"); return 1; }
+#else
     mg = socket(AF_BT, SOCK_RAW | 0x80000, 1); struct sa_hci a = { AF_BT, 0xffff, 3 };
     if (mg < 0 || bind(mg, (void *)&a, sizeof a) < 0) { perror("management socket"); return 1; }
     uint8_t one = 1, io = 3;                                      /* io 3 = NoInputNoOutput: earbuds then pair without questions */
@@ -330,6 +380,7 @@ int main(int argc, char **argv) {
     io = 1; mcmd(0x0018, 0, &io, 1);
     uint8_t nm[260] = {0}; strcpy((char *)nm, "HakimOS"); mcmd(0x000F, 0, nm, 260);
     mgmt_pump(300); load_keys(); load_names(); mgmt_pump(300);
+#endif
     int ls = socket(AF_INET, SOCK_STREAM, 0); int on = 1; setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
     struct sockaddr_in la = { AF_INET, htons(PORT_CTL), { htonl(0x7f000001) } };
     if (bind(ls, (void *)&la, sizeof la) < 0 || listen(ls, 4) < 0) { perror("control socket"); return 1; }
@@ -339,7 +390,9 @@ int main(int argc, char **argv) {
         if (names_dirty) save_names();
         if (auto_due && now_ms() >= auto_due) { auto_due = 0; if (!stream_alive) { use_tone = 0; start_stream(); } if (!mic_on) { mic_want_sco = 0; start_mic(); } }
         if (pr <= 0) continue;
+        #ifndef USERBT
         if (pf[0].revents & POLLIN) { uint8_t b[1100]; int n = read(mg, b, sizeof b); if (n >= 6) on_event(b, n); }
+#endif
         if (pf[1].revents & POLLIN) {
             int c = accept(ls, NULL, NULL); if (c < 0) continue;
             struct timeval tv = { 2, 0 }; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
