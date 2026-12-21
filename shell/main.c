@@ -1126,7 +1126,10 @@ static void set_backlight(int on) {
     if (fd >= 0) { write(fd, v, n); close(fd); }
 }
 static void set_screen(int on) {
-    set_backlight(on);
+    /* really off: the panel itself is powered down (not just dark), and the loop below stops drawing and ignores touches */
+    if (!on) set_backlight(0);
+    { int bf = open("/sys/class/graphics/fb0/blank", O_WRONLY); if (bf >= 0) { if (write(bf, on ? "0" : "4", 1) < 0) {} close(bf); } }
+    if (on) { set_backlight(1); lv_obj_invalidate(lv_screen_active()); lv_display_trigger_activity(NULL); }
     screen_on = on;
 }
 
@@ -1304,6 +1307,9 @@ static void pump(int ms) {
         }
 #ifdef __linux__
         volume_keys();
+#endif
+#ifdef __linux__
+        if (!screen_on) { sleep_ms(100); continue; }   /* screen off: no drawing, no touch, no animation until the power key */
 #endif
         animate_meters();
         extras_tick();
