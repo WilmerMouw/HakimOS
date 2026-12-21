@@ -161,6 +161,8 @@ pub fn serve() {
             match (req.method().clone(), url.as_str()) {
                 (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("studio.html").replacen("/*EN*/", include_str!("studio-en.js"), 1).into_bytes()),
                 (Method::Get, "/tablet") => (200, "text/html; charset=utf-8", crate::share::PAGE.as_bytes().to_vec()),
+                (Method::Get, "/webcam" | "/webcam/front" | "/webcam/rear") => (200, "text/html; charset=utf-8", crate::webcam::PAGE.as_bytes().to_vec()),
+                (Method::Get, "/webcam/front/frame" | "/webcam/rear/frame") => (200, "application/octet-stream", crate::webcam::frame(url.contains("rear"))),
                 (Method::Get, "/tablet/frame") => {
                     crate::share::touch();
                     (200, "application/octet-stream", crate::share::frame_bytes())

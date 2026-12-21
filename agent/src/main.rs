@@ -6,6 +6,7 @@ mod pcmstream;
 mod shutdown;
 mod overlay;
 mod share;
+mod webcam;
 mod studio;
 mod sysx;
 
@@ -272,11 +273,13 @@ fn usb_link(port: String) {
     let video = format!("tcp:{}", mirror::port());
     let pcm = format!("tcp:{}", pcmstream::PORT);
     let share = format!("tcp:{}", share::PORT);
+    let cam = format!("tcp:{}", webcam::PORT);
     loop {
         let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &video, &video]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &pcm, &pcm]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &share, &share]).output();
+        let _ = std::process::Command::new(&adb).args(["forward", &cam, &cam]).output();
         std::thread::sleep(Duration::from_secs(3));
     }
 }
