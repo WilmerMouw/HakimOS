@@ -827,6 +827,15 @@ void extras_camera(lv_obj_t *card, int w, int h, const char *ssid, const char *p
     lv_obj_align(m->info, LV_ALIGN_TOP_LEFT, 12, 8);
 }
 
+/* The tablet's own camera (tabcamd on 127.0.0.1:8795): front or rear, optionally mirrored like a mirror. */
+void extras_selfcam(lv_obj_t *card, int w, int h, int rear, int mirror, int fps) {
+    mirror_t *m = mirror_make(card, 0, 0, w, h, 1, fps, 0); if (!m) return;
+    m->port = 8795;
+    snprintf(m->req, sizeof m->req, "SELF\t%d\t%d\t%d\t%s\t%d\n", w, h, m->fps, rear ? "rear" : "front", mirror ? 1 : 0);
+    lv_label_set_text(m->info, "camera wordt gestart...");
+    lv_obj_align(m->info, LV_ALIGN_TOP_LEFT, 12, 8);
+}
+
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { extras_mirror_at(card, 0, 0, w, h, monitor, fps, 0); }
 
 static void mirror_tick(void) { for (int i = 0; i < nMR; i++) mr_tick(MR[i]); }
@@ -836,6 +845,7 @@ static void mirror_reset(void) {
 }
 #else
 void extras_camera(lv_obj_t *card, int w, int h, const char *ssid, const char *pass, const char *url, int fps) { (void)card; (void)w; (void)h; (void)ssid; (void)pass; (void)url; (void)fps; }
+void extras_selfcam(lv_obj_t *card, int w, int h, int rear, int mirror, int fps) { (void)card; (void)w; (void)h; (void)rear; (void)mirror; (void)fps; }
 void extras_mirror(lv_obj_t *card, int w, int h, int monitor, int fps) { (void)card; (void)w; (void)h; (void)monitor; (void)fps; }
 void extras_mirror_at(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) { (void)card; (void)x0; (void)y0; (void)w; (void)h; (void)monitor; (void)fps; (void)quiet; }
 int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h) { (void)card; (void)x; (void)y; (void)w; (void)h; return 0; }

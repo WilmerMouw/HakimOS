@@ -65,6 +65,9 @@ fn validate(p: &Value) -> Result<(), String> {
                 }
                 Some("mirror" | "draw" | "music" | "worldmap" | "bluetooth" | "clipboard" | "audioout") => {}
                 Some("camera") => {
+                    if w["source"].as_str().is_some_and(|v| !matches!(v, "" | "tablet-front" | "tablet-rear")) {
+                        return Err("onbekende camerabron".into());
+                    }
                     for k in ["ssid", "pass", "url"] {
                         if w[k].as_str().is_some_and(|v| v.len() > 120 || v.contains(['\t', '\n'])) {
                             return Err("camera-instelling is ongeldig of te lang".into());

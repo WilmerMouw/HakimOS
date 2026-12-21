@@ -24,6 +24,8 @@ HakimOS draait als programma in een eigen mini-Linux dat in de opstartpartitie s
 
 Met `make_bootimg.py` maak je het opstartbeeld van de herstelkernel van het nieuwe model plus de HakimOS-programma's. Bouw de tablet-app voor een andere processor (bijv. arm64) door `build_tablet.py` aan te passen.
 
-## Camera (Tab E, work in progress)
+## Camera (Tab E)
 
-The mainline kernel on the SM-T560 exposes the cameras as V4L2 (`/dev/video0`, driver `sc7730-dcam`, NV12/NV16) with the sensors `s5k4ecgx` (rear) and `sr200pc20m` (front). Streaming fails (`STREAMON: ENOENT`) because the rear sensor needs its register table `s5k4ecgx/init.bin` in the firmware path, and that file is a Samsung blob that is not in this repository. A LineageOS gtelwifi system image does not contain it either (the blobs live in a separate vendor tree). It has to come from the stock Samsung firmware for the SM-T560. Planned afterwards: a capture service on the tablet, a Windows 11 virtual camera on the PC (for Discord) and a mirror widget on the tablet itself.
+The mainline kernel exposes the cameras as V4L2 (`/dev/video0`, driver `sc7730-dcam`, NV16 at 640x480) with the sensors `s5k4ecgx` (rear) and `sr200pc20m` (front, selected through `/dev/media0`). Both need register tables from the stock Samsung camera HAL (`camera.sc8830.so` of your own firmware) in the firmware path (`/mnt/tabdata/bt/fw/<sensor>/`). They are Samsung blobs and are not in this repository; extract them with `tools/camtables.py` from the gtelwifi-mainline project or by reading the HAL's resolution tables (`g_s5k4ec_mipi_yuv_info`, `g_sr200pc20_sub_yuv_info`). With a wrong table (for example one cut from the wrong place) the first frame locks up the whole SoC: arm the PMIC watchdog (`ml/tools/pmic-wdg.sh arm 30`) before testing.
+
+`shell/tabcamd.c` (static ARM binary at `/mnt/tabdata/bt/tabcamd`, started by `tablet-init.sh`) serves frames on 127.0.0.1:8795 only while a client is connected. The camera widget (`source` = `tablet-front` / `tablet-rear`) shows them on the tablet, mirrored by default, so the tablet works as a mirror. A Windows virtual camera for Discord is not built yet.

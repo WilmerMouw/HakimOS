@@ -653,6 +653,7 @@ static void add_widget0(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw,
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
         w->obj = card;
+        if (!strncmp(str(it, "source"), "tablet", 6)) { extras_selfcam(card, iw, ih, !strcmp(str(it, "source"), "tablet-rear"), num(it, "mirror", 1), num(it, "fps", 15)); return; }
         extras_camera(card, iw, ih, str(it, "ssid")[0] ? str(it, "ssid") : "Spotter_2264A-KG3384", str(it, "pass"),
                       str(it, "url")[0] ? str(it, "url") : "rtsp://192.168.11.123/1/h264major", num(it, "fps", 15));
         return;

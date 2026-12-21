@@ -35,6 +35,10 @@ fi
         if [ -f /mnt/tabdata/bt/camd ]; then
             ( while true; do /mnt/tabdata/bt/camd > /tmp/camd.log 2>&1; sleep 3; done ) &
         fi
+        # The tablet's own camera (front/rear) as a stream for the camera widget and the PC
+        if [ -f /mnt/tabdata/bt/tabcamd ]; then
+            ( while true; do /mnt/tabdata/bt/tabcamd > /tmp/tabcamd.log 2>&1; sleep 3; done ) &
+        fi
         sleep 1
         while true; do /tabdeck/btaudiod > /tmp/btaudiod.log 2>&1; sleep 3; done
     fi

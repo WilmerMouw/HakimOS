@@ -823,6 +823,14 @@ function renderInspector0() {
   } else if (w.type === "bluetooth") {
     box.append(el("div", { className:"hint", textContent:"Koppel Bluetooth-oortjes op de tablet zelf: Zoeken, dan tik je op je oortjes. Het pc-geluid gaat dan via de tablet naar de oortjes." }));
   } else if (w.type === "camera") {
+    const srcSel = el("select"); [["", "Warmtecamera (wifi)"], ["tablet-front", "Camera voorkant van de tablet (spiegel)"], ["tablet-rear", "Camera achterkant van de tablet"]].forEach(([v, t]) => srcSel.append(el("option", { value:v, textContent:t, selected:(w.source || "") === v })));
+    srcSel.onchange = () => edit(() => { w.source = srcSel.value; });
+    box.append(field("Welke camera", srcSel));
+    if ((w.source || "").startsWith("tablet")) {
+      const mir = el("input", { type:"checkbox", checked:w.mirror !== 0 }); mir.onchange = () => edit(() => w.mirror = mir.checked ? 1 : 0);
+      box.append(field("Spiegelbeeld", mir), range("Beelden per seconde", w.fps || 15, 5, 25, 1, v => w.fps = v));
+      box.append(el("div", { className:"hint", textContent:"Laat de camera van de tablet zelf zien, bijvoorbeeld als spiegel. Alleen op de Tab E." }));
+    } else {
     const ssid = el("input", { value:w.ssid || "Spotter_2264A-KG3384", placeholder:"Wifi-naam van de camera" });
     ssid.onchange = () => edit(() => w.ssid = ssid.value.trim());
     const pass = el("input", { type:"password", value:w.pass || "", placeholder:"Wifi-wachtwoord van de camera", autocomplete:"off" });
@@ -831,6 +839,7 @@ function renderInspector0() {
     url.onchange = () => edit(() => w.url = url.value.trim());
     box.append(field("Wifi-naam van de camera", ssid), field("Wifi-wachtwoord van de camera", pass), field("Adres van het beeld", url), range("Beelden per seconde", w.fps || 15, 5, 25, 1, v => w.fps = v));
     box.append(el("div", { className:"hint", textContent:"De tablet verbindt zelf met het wifi van de camera en laat het beeld zien, ook buiten bereik van je pc. Het wachtwoord blijft op de tablet en in je profiel." }));
+    }
   } else if (w.type === "game") {
     box.append(el("div", { className:"hint", textContent:"Spelletje op de tablet. Tik erop om te spelen." }));
   } else if (w.ext) {
