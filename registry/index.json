@@ -2,6 +2,27 @@
  "version": 1,
  "extensions": [
   {
+   "id": "audio-switch",
+   "name": "Geluidsuitgang",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "Kies met één tik of het geluid van je pc uit de koptelefoon, de luidsprekers of de monitor komt.",
+   "compat": ">=0.3",
+   "requires": "Pc met meer dan één geluidsuitgang die Windows apart toont.",
+   "installguide": "Voeg de widget toe aan een tabblad en tik op het apparaat dat je wilt gebruiken.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Eerste versie."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/audio-switch-1.0.0.zip",
+   "sha256": "d7a0b76fcd955be0369ed23409121b994c4e4d2a097e713423d5d25c35333e4e",
+   "size": 489
+  },
+  {
    "id": "bluetooth-audio",
    "name": "Bluetooth-oortjes",
    "version": "1.0.0",
@@ -44,6 +65,27 @@
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/calendar-1.0.0.zip",
    "sha256": "fe8996c3f3b8b5b49b22bf5bac57e522924cc71c4474780071a21c101669c297",
    "size": 2122
+  },
+  {
+   "id": "clipboard",
+   "name": "Klembord",
+   "version": "1.0.0",
+   "author": "HakimOS",
+   "description": "De laatste 20 dingen die je op de pc kopieerde, met één tik terug te zetten.",
+   "compat": ">=0.3",
+   "requires": "Pc met de HakimOS-agent. Alleen tekst; de geschiedenis staat in het geheugen en wordt niet opgeslagen.",
+   "installguide": "Voeg de widget toe aan een tabblad. Alles wat je daarna kopieert verschijnt in de lijst.",
+   "settings": [],
+   "changelog": [
+    {
+     "version": "1.0.0",
+     "notes": "Eerste versie."
+    }
+   ],
+   "screenshots": [],
+   "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/clipboard-1.0.0.zip",
+   "sha256": "b8aa5243b00611aff3fedaf75d25d93d6b5fdc740909d43037be8210bdbc92f9",
+   "size": 494
   },
   {
    "id": "downloads",

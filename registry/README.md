@@ -4,8 +4,10 @@ Installeer ze via Studio > Extensie-winkel.
 
 | Extensie | Versie | Omschrijving |
 |---|---|---|
+| [Geluidsuitgang](audio-switch.md) | 1.0.0 | Kies met één tik of het geluid van je pc uit de koptelefoon, de luidsprekers of de monitor komt. |
 | [Bluetooth-oortjes](bluetooth-audio.md) | 1.0.0 | Koppel Bluetooth-oortjes of een speaker aan de tablet en laat het geluid van je pc erop afspelen. De tablet st |
 | [Agenda](calendar.md) | 1.0.0 | Komende afspraken uit elke agenda met een ICS-link: Apple (iCloud, 'openbare agenda'), Samsung/Google ('geheim |
+| [Klembord](clipboard.md) | 1.0.0 | De laatste 20 dingen die je op de pc kopieerde, met één tik terug te zetten. |
 | [Downloads](downloads.md) | 1.0.0 | Toont wat Steam, Epic Games en je Downloads-map aan het binnenhalen zijn. Pauzeren, hervatten en prioriteit aa |
 | [Tekenen op je pc-scherm](drawing.md) | 1.1.0 | Teken met je vinger op de tablet en zie het bovenop alles op je pc. Je hoofdmonitor staat als achtergrond op d |
 | [Equalizer](equalizer.md) | 1.0.0 | Equalizer-knoppen voor je hele pc-geluid (Windows heeft zelf geen equalizer en kan er ook niet per programma e |

@@ -73,3 +73,9 @@ Open **Studio > Extension store** to install or update an extension. The list, w
 To make your own: copy an example from `extensions/`, raise `version` in `manifest.json`, and run `python tools/make_registry.py` to rebuild the registry and zips.
 
 An extension can run programs on your PC, so only install extensions from people you trust.
+
+## Commando's, klembord en geluidsuitgang
+
+- **Commando-knop:** in de Studio kies je bij een knop *Commando uitvoeren (cmd of PowerShell)*. Het draait onzichtbaar op de pc; de tablet toont daarna kort *Klaar* of *Fout* met de laatste regel uitvoer. Na 25 seconden wordt het gestopt.
+- **Klembord:** widget met de laatste 20 gekopieerde teksten (alleen in het geheugen). Tik op een regel om hem weer te kopiëren. Wachtwoordmanagers die hun kopie als geheim markeren worden overgeslagen.
+- **Geluidsuitgang:** widget om het standaard geluidsapparaat van Windows te kiezen, en een knop *Geluid wisselen* die naar het volgende apparaat gaat. Windows moet de apparaten als aparte uitgangen kennen.

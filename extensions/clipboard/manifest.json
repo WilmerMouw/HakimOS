@@ -1,0 +1,27 @@
+{
+  "id": "clipboard",
+  "name": "Klembord",
+  "version": "1.0.0",
+  "author": "HakimOS",
+  "description": "De laatste 20 dingen die je op de pc kopieerde, met één tik terug te zetten.",
+  "compat": ">=0.3",
+  "widgets": [
+    {
+      "id": "clipboard",
+      "name": "Klembord",
+      "type": "clipboard",
+      "state": "clipboard",
+      "label": "Klembord",
+      "w": 6,
+      "h": 8
+    }
+  ],
+  "installguide": "Voeg de widget toe aan een tabblad. Alles wat je daarna kopieert verschijnt in de lijst.",
+  "requires": "Pc met de HakimOS-agent. Alleen tekst; de geschiedenis staat in het geheugen en wordt niet opgeslagen.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Eerste versie."
+    }
+  ]
+}

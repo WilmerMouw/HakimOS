@@ -6,6 +6,7 @@ mod pcmstream;
 mod shutdown;
 mod overlay;
 mod studio;
+mod sysx;
 
 use serde_json::{json, Map, Value};
 use std::io::ErrorKind;
@@ -51,6 +52,12 @@ fn load_profile() -> Result<Value, String> {
 }
 
 /// Only actions that appear in the profile on this PC may be triggered.
+fn has_widget(profile: &Value, kind: &str) -> bool {
+    profile["pages"].as_array().into_iter().flatten().any(|p| {
+        p["widgets"].as_array().into_iter().flatten().any(|w| w["type"].as_str() == Some(kind))
+    })
+}
+
 fn allowed(profile: &Value, action: &str) -> bool {
     profile["pages"].as_array().into_iter().flatten().any(|p| {
         p["widgets"].as_array().into_iter().flatten().any(|w| w["action"].as_str() == Some(action))
@@ -182,6 +189,7 @@ fn state() -> Value {
         m.insert(format!("app{i}.name"), app.map(|a| a.name.clone()).unwrap_or_default().into());
         m.insert(format!("app{i}"), app.map(|a| a.volume as i64).unwrap_or(-1).into());
     }
+    sysx::values(&mut m);
     m.extend(ext::values());
     json!({"type": "state", "values": m})
 }
@@ -236,6 +244,7 @@ fn main() {
     std::thread::spawn(ext::manager);
     std::thread::spawn(mirror::serve);
     std::thread::spawn(pcmstream::serve);
+    sysx::start();
     shutdown::watch();
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || serve(stream));
@@ -425,6 +434,10 @@ fn serve(stream: TcpStream) {
                     let a = v["action"].as_str().unwrap_or("");
                     let r = if a == "sound.volume" {
                         set_sound_volume(v["value"].as_f64())
+                    } else if (sysx::is_widget_action(a) && has_widget(&profile, sysx::widget_for(a)))
+                        || (allowed(&profile, a) && (a.starts_with("cmd:") || a.starts_with("ps:") || a == "aout.next"))
+                    {
+                        sysx::handle(a, v["value"].as_f64()).unwrap_or(Ok(()))
                     } else if allowed(&profile, a) {
                         perform(a, v["value"].as_f64())
                     } else {

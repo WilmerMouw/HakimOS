@@ -565,6 +565,13 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
                       str(it, "url")[0] ? str(it, "url") : "rtsp://192.168.11.123/1/h264major", num(it, "fps", 15));
         return;
     }
+    if (!strcmp(w->type, "clipboard") || !strcmp(w->type, "audioout")) {
+        lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
+        w->obj = card;
+        if (!strcmp(w->type, "clipboard")) extras_clipboard(card, iw, ih); else extras_audioout(card, iw, ih);
+        return;
+    }
     if (!strcmp(w->type, "bluetooth")) {
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
@@ -1046,6 +1053,11 @@ static void pump(int ms) {
             } else if (m && !strcmp(str(m, "type"), "state")) {
                 cJSON_Delete(values);
                 values = cJSON_DetachItemFromObject(m, "values");
+                {   /* a command the PC just ran: show how it went (not for the very first state) */
+                    static double last_seq = -1; double sq = cJSON_GetNumberValue(cJSON_GetObjectItem(values, "cmd.seq"));
+                    if (last_seq >= 0 && sq > last_seq) extras_toast(str(values, "cmd.msg"));
+                    last_seq = sq;
+                }
                 refresh();
             }
             cJSON_Delete(m);

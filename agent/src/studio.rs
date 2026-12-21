@@ -46,7 +46,8 @@ fn validate(p: &Value) -> Result<(), String> {
             n += 1;
             match w["type"].as_str() {
                 Some("button" | "slider" | "knob") => {
-                    if w["action"].as_str().map(|a| a.len() >= 160).unwrap_or(true) {
+                    let long_ok = w["action"].as_str().is_some_and(|a| a.starts_with("cmd:") || a.starts_with("ps:"));
+                    if w["action"].as_str().map(|a| a.len() >= if long_ok { 600 } else { 160 }).unwrap_or(true) {
                         return Err("actie ontbreekt of is te lang".into());
                     }
                 }
@@ -55,7 +56,7 @@ fn validate(p: &Value) -> Result<(), String> {
                         return Err("onbekend spelletje".into());
                     }
                 }
-                Some("mirror" | "draw" | "music" | "worldmap" | "bluetooth") => {}
+                Some("mirror" | "draw" | "music" | "worldmap" | "bluetooth" | "clipboard" | "audioout") => {}
                 Some("camera") => {
                     for k in ["ssid", "pass", "url"] {
                         if w[k].as_str().is_some_and(|v| v.len() > 120 || v.contains(['\t', '\n'])) {

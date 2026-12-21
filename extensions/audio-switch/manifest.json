@@ -1,0 +1,27 @@
+{
+  "id": "audio-switch",
+  "name": "Geluidsuitgang",
+  "version": "1.0.0",
+  "author": "HakimOS",
+  "description": "Kies met één tik of het geluid van je pc uit de koptelefoon, de luidsprekers of de monitor komt.",
+  "compat": ">=0.3",
+  "widgets": [
+    {
+      "id": "audio-switch",
+      "name": "Geluidsuitgang",
+      "type": "audioout",
+      "state": "audioout",
+      "label": "Geluidsuitgang",
+      "w": 6,
+      "h": 8
+    }
+  ],
+  "installguide": "Voeg de widget toe aan een tabblad en tik op het apparaat dat je wilt gebruiken.",
+  "requires": "Pc met meer dan één geluidsuitgang die Windows apart toont.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "notes": "Eerste versie."
+    }
+  ]
+}

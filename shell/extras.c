@@ -197,7 +197,11 @@ static int vnum(cJSON *v, const char *prefix, const char *key, int def) {
 
 static void music_values(cJSON *values);
 static void map_values(cJSON *values);
+static void clip_values(cJSON *values);
+static void ao_values(cJSON *values);
 void extras_values(cJSON *values) {
+    clip_values(values);
+    ao_values(values);
     music_values(values);
     map_values(values);
     for (int n = 0; n < nWX; n++) {
@@ -1373,7 +1377,105 @@ void extras_bluetooth(lv_obj_t *card, int w, int h) { (void)card; (void)w; (void
 static void bt_reset(void) {}
 #endif
 
+
+/* ---------- toast, clipboard history and sound output picker ---------- */
+static lv_obj_t *toast_o;
+static void toast_done(lv_timer_t *t) { (void)t; if (toast_o) { lv_obj_delete(toast_o); toast_o = NULL; } }
+void extras_toast(const char *text) {
+    if (!text || !text[0]) return;
+    if (toast_o) { lv_obj_delete(toast_o); toast_o = NULL; }
+    toast_o = lv_obj_create(lv_layer_top());
+    lv_obj_remove_flag(toast_o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_border_width(toast_o, 0, 0); lv_obj_set_style_radius(toast_o, 16, 0);
+    lv_obj_set_style_bg_color(toast_o, lv_color_hex(0x27272a), 0); lv_obj_set_style_bg_opa(toast_o, 240, 0);
+    lv_obj_set_style_pad_all(toast_o, 16, 0); lv_obj_set_style_shadow_width(toast_o, 24, 0); lv_obj_set_style_shadow_opa(toast_o, 120, 0);
+    lv_obj_set_width(toast_o, 760); lv_obj_set_height(toast_o, LV_SIZE_CONTENT);
+    lv_obj_t *l = label(toast_o, text, &lv_font_montserrat_20, 0xffffff); lv_obj_set_width(l, 728); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_align(toast_o, LV_ALIGN_BOTTOM_MID, 0, -40);
+    lv_timer_t *t = lv_timer_create(toast_done, 6500, NULL); lv_timer_set_repeat_count(t, 1);
+}
+
+typedef struct { lv_obj_t *card, *list, *hint; unsigned snap; } listw_t;
+static listw_t *CLIPW, *AOW;
+
+static void send_act(const char *action, int value) {
+    char m[96]; snprintf(m, sizeof m, "{\"type\":\"action\",\"action\":\"%s\",\"value\":%d}", action, value); ws_send(m);
+}
+static lv_obj_t *list_make(lv_obj_t *card, int w, int h, int top, const char *title) {
+    lv_obj_set_style_pad_all(card, 14, 0);
+    lv_obj_t *t = label(card, title, &lv_font_montserrat_20, 0xffffff); lv_obj_set_pos(t, 0, 0);
+    lv_obj_t *list = lv_obj_create(card);
+    lv_obj_set_size(list, w - 28, h - top - 28); lv_obj_set_pos(list, 0, top);
+    lv_obj_set_style_bg_opa(list, 0, 0); lv_obj_set_style_border_width(list, 0, 0); lv_obj_set_style_pad_all(list, 0, 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(list, 8, 0);
+    return list;
+}
+static lv_obj_t *list_row(lv_obj_t *list, const char *text, uint32_t bg, lv_event_cb_t cb, int idx) {
+    lv_obj_t *r = lv_button_create(list);
+    lv_obj_set_size(r, lv_pct(100), 54); lv_obj_set_style_radius(r, 12, 0); lv_obj_set_style_bg_color(r, lv_color_hex(bg), 0);
+    lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
+    lv_obj_t *l = label(r, text, &lv_font_montserrat_16, 0xffffff);
+    lv_obj_set_width(l, lv_pct(96)); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+    return r;
+}
+static unsigned hash_str(unsigned h, const char *s) { for (; *s; s++) h = h * 33 + (unsigned char)*s; return h; }
+
+static void clip_row_cb(lv_event_t *e) { send_act("clip.copy", (int)(intptr_t)lv_event_get_user_data(e)); extras_toast("Gekopieerd naar het klembord van de pc"); }
+static void clip_clear_cb(lv_event_t *e) { (void)e; send_act("clip.clear", 0); if (CLIPW) { lv_obj_clean(CLIPW->list); lv_obj_remove_flag(CLIPW->hint, LV_OBJ_FLAG_HIDDEN); CLIPW->snap = 0; } }
+void extras_clipboard(lv_obj_t *card, int w, int h) {
+    if (CLIPW || w < 200 || h < 150) return;
+    listw_t *c = calloc(1, sizeof *c); CLIPW = c; c->card = card;
+    c->list = list_make(card, w, h, 50, "Klembord");
+    lv_obj_t *b = lv_button_create(card); lv_obj_set_size(b, 100, 40); lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, -6);
+    lv_obj_set_style_radius(b, 10, 0); lv_obj_set_style_bg_color(b, lv_color_hex(0x3a2a2a), 0);
+    lv_obj_add_event_cb(b, clip_clear_cb, LV_EVENT_CLICKED, NULL); lv_obj_center(label(b, "Wis", &lv_font_montserrat_16, 0xffffff));
+    c->hint = label(card, "Alles wat je op de pc kopieert verschijnt hier.\nTik op een regel om hem weer op het klembord te zetten.", &lv_font_montserrat_16, 0x8b8b94);
+    lv_obj_set_pos(c->hint, 0, 60); lv_label_set_long_mode(c->hint, LV_LABEL_LONG_WRAP); lv_obj_set_width(c->hint, w - 40);
+}
+static void clip_values(cJSON *values) {
+    if (!CLIPW || !values) return;
+    int n = (int)(cJSON_GetNumberValue(cJSON_GetObjectItem(values, "clip.n"))); if (n < 0) n = 0; if (n > 20) n = 20;
+    unsigned hs = (unsigned)n + 1; char key[16];
+    for (int i = 0; i < n; i++) { snprintf(key, sizeof key, "clip.%d", i); cJSON *it = cJSON_GetObjectItem(values, key); if (cJSON_IsString(it)) hs = hash_str(hs, it->valuestring); }
+    if (hs == CLIPW->snap) return;
+    CLIPW->snap = hs; lv_obj_clean(CLIPW->list);
+    for (int i = 0; i < n; i++) {
+        snprintf(key, sizeof key, "clip.%d", i); cJSON *it = cJSON_GetObjectItem(values, key); if (!cJSON_IsString(it)) continue;
+        char tx[260]; size_t k = 0; const char *s = it->valuestring;
+        for (; s[k] && k < 220; k++) tx[k] = (s[k] == '\n' || s[k] == '\r' || s[k] == '\t') ? ' ' : s[k];
+        while (k > 0 && ((unsigned char)s[k] & 0xC0) == 0x80 && s[k]) k--;     /* do not cut a UTF-8 character in half */
+        tx[k] = 0;
+        list_row(CLIPW->list, tx, i == 0 ? 0x23304a : 0x2a2f3a, clip_row_cb, i);
+    }
+    if (n) lv_obj_add_flag(CLIPW->hint, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(CLIPW->hint, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void ao_row_cb(lv_event_t *e) { send_act("aout.set", (int)(intptr_t)lv_event_get_user_data(e)); }
+void extras_audioout(lv_obj_t *card, int w, int h) {
+    if (AOW || w < 200 || h < 150) return;
+    listw_t *c = calloc(1, sizeof *c); AOW = c; c->card = card;
+    c->list = list_make(card, w, h, 50, "Geluid van de pc komt uit");
+    c->hint = label(card, "Apparaten laden...", &lv_font_montserrat_16, 0x8b8b94); lv_obj_set_pos(c->hint, 0, 60);
+}
+static void ao_values(cJSON *values) {
+    if (!AOW || !values) return;
+    int n = (int)(cJSON_GetNumberValue(cJSON_GetObjectItem(values, "aout.n"))); if (n < 0) n = 0; if (n > 12) n = 12;
+    int def = (int)(cJSON_GetNumberValue(cJSON_GetObjectItem(values, "aout.def")));
+    unsigned hs = (unsigned)n * 7 + (unsigned)def + 1; char key[16];
+    for (int i = 0; i < n; i++) { snprintf(key, sizeof key, "aout.%d", i); cJSON *it = cJSON_GetObjectItem(values, key); if (cJSON_IsString(it)) hs = hash_str(hs, it->valuestring); }
+    if (hs == AOW->snap) return;
+    AOW->snap = hs; lv_obj_clean(AOW->list);
+    for (int i = 0; i < n; i++) {
+        snprintf(key, sizeof key, "aout.%d", i); cJSON *it = cJSON_GetObjectItem(values, key); if (!cJSON_IsString(it)) continue;
+        char tx[200]; snprintf(tx, sizeof tx, "%s%s", it->valuestring, i == def ? "   (actief)" : "");
+        list_row(AOW->list, tx, i == def ? 0x1d5a3a : 0x2a2f3a, ao_row_cb, i);
+    }
+    if (n) lv_obj_add_flag(AOW->hint, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(AOW->hint, LV_OBJ_FLAG_HIDDEN);
+}
+static void lists_reset(void) { free(CLIPW); CLIPW = NULL; free(AOW); AOW = NULL; }
+
 void extras_reset(void) {
+    lists_reset();
     for (int i = 0; i < nGAMES; i++) { if (GAMES[i]->t) lv_timer_delete(GAMES[i]->t); free(GAMES[i]); GAMES[i] = NULL; }
     nGAMES = 0;
     for (int i = 0; i < nWX; i++) { free(WX[i]); WX[i] = NULL; }

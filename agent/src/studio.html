@@ -441,8 +441,8 @@ function renderScreen() {
     else if (w.icon) { icon = el("i", { textContent: ICONS[w.icon] || "" }); icon.style.fontSize = size * .8 + "px"; }
     if (icon) inner.append(icon);
     if (!w.hideLabel) { const b = el("b", { textContent: name || "" }); b.style.fontSize = ({ s:16, l:28 }[w.textSize] || 20) * k + "px"; inner.append(b); }
-    if (w.type === "game" || w.type === "weather" || w.type === "mirror" || w.type === "draw" || w.type === "music" || w.type === "worldmap" || w.type === "bluetooth" || w.type === "camera") {
-      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : w.type === "draw" ? "✏️" : w.type === "music" ? "🎵" : w.type === "worldmap" ? "🗺" : w.type === "bluetooth" ? "🎧" : w.type === "camera" ? "📷" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : w.type === "draw" ? "Tekenen" : w.type === "music" ? "Muziek" : w.type === "worldmap" ? "Kaart" : w.type === "bluetooth" ? "Bluetooth" : w.type === "camera" ? "Camera" : "Weer" }));
+    if (w.type === "game" || w.type === "weather" || w.type === "mirror" || w.type === "draw" || w.type === "music" || w.type === "worldmap" || w.type === "bluetooth" || w.type === "camera" || w.type === "clipboard" || w.type === "audioout") {
+      inner.replaceChildren(el("i", { textContent: w.type === "game" ? GAMES[w.game]?.[0] || "🎮" : w.type === "mirror" ? "🖥" : w.type === "draw" ? "✏️" : w.type === "music" ? "🎵" : w.type === "worldmap" ? "🗺" : w.type === "bluetooth" ? "🎧" : w.type === "camera" ? "📷" : w.type === "clipboard" ? "📋" : w.type === "audioout" ? "🔊" : "⛅" }), el("b", { textContent: w.type === "game" ? GAMES[w.game]?.[1] || "" : w.type === "mirror" ? "Monitor " + (w.monitor || 1) : w.type === "draw" ? "Tekenen" : w.type === "music" ? "Muziek" : w.type === "worldmap" ? "Kaart" : w.type === "bluetooth" ? "Bluetooth" : w.type === "camera" ? "Camera" : w.type === "clipboard" ? "Klembord" : w.type === "audioout" ? "Geluidsuitgang" : "Weer" }));
       inner.firstChild.style.fontSize = 40 * k + "px";
     } else if (!btn) {
       const accent = w.color || t.accent, shape = el("span", { className: w.type === "knob" ? "ring" : "bar" });
@@ -485,6 +485,9 @@ function select(options, value, onchange) {
 }
 function kindOf(a) {
   if (a === "volume.mute_toggle" || a === "mic.mute_toggle" || a === "system.lock") return a;
+  if (a.startsWith("cmd:")) return "cmd";
+  if (a.startsWith("ps:")) return "ps";
+  if (a === "aout.next") return "aout.next";
   if (a.startsWith("run:http")) return "web";
   if (a.startsWith("run:")) return "program";
   if (a.startsWith("keys:media_")) return "media";
@@ -638,7 +641,7 @@ function renderInspector0() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
   if (!w) { box.append(el("h2", { textContent:"Knop" }), el("div", { className:"hint", textContent:"Klik op een knop om hem in te stellen. Sleep om te verplaatsen, trek aan het blauwe bolletje om te vergroten." })); return; }
-  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm", draw:"Tekenen", music:"Muziek", worldmap:"Wereldkaart", bluetooth:"Bluetooth-oortjes", camera:"Lahoux-camera" }[w.type] }));
+  box.append(el("h2", { textContent: { button:"Knop", slider:"Slider", knob:"Draaiknop", gauge:"Meter", text:"Tekst", weather:"Weer", game:"Spelletje", mirror:"Tweede scherm", draw:"Tekenen", music:"Muziek", worldmap:"Wereldkaart", bluetooth:"Bluetooth-oortjes", camera:"Lahoux-camera", clipboard:"Klembord", audioout:"Geluidsuitgang" }[w.type] }));
   if (!w.label_state) {
     const t = el("input", { value: w.label || "" });
     t.onchange = () => edit(() => w.label = t.value);
@@ -651,6 +654,10 @@ function renderInspector0() {
     mon.onchange = () => edit(() => w.monitor = Math.max(1, Math.min(8, +mon.value || 1)));
     box.append(field("Welke monitor van je pc", mon), range("Beelden per seconde", w.fps || 15, 5, 30, 1, v => w.fps = v));
     box.append(el("div", { className:"hint", textContent:"Het beeld wordt alleen verstuurd zolang dit tabblad open staat. Maak het widget niet groter dan nodig: groter = trager." }));
+  } else if (w.type === "clipboard") {
+    box.append(el("div", { className:"hint", textContent:"Toont de laatste 20 dingen die je op de pc kopieerde (alleen tekst, alleen zolang de agent draait, niet opgeslagen). Tik op een regel om hem weer te kopiëren. Wachtwoordmanagers die hun kopie als geheim markeren worden overgeslagen." }));
+  } else if (w.type === "audioout") {
+    box.append(el("div", { className:"hint", textContent:"Kies met één tik waar het geluid van je pc uit komt: koptelefoon, luidsprekers, monitor... Je ziet alleen apparaten die Windows als aparte uitgang kent." }));
   } else if (w.type === "bluetooth") {
     box.append(el("div", { className:"hint", textContent:"Koppel Bluetooth-oortjes op de tablet zelf: Zoeken, dan tik je op je oortjes. Het pc-geluid gaat dan via de tablet naar de oortjes." }));
   } else if (w.type === "camera") {
@@ -677,12 +684,20 @@ function renderInspector0() {
     }))));
   } else {
     const kind = kindOf(w.action);
-    const defaults = { web:"run:https://", program:"run:notepad.exe", media:"keys:media_play", keys:"keys:ctrl+c" };
+    const defaults = { web:"run:https://", program:"run:notepad.exe", cmd:"cmd:ipconfig /flushdns", ps:"ps:Get-Date", media:"keys:media_play", keys:"keys:ctrl+c" };
     box.append(field("Wat doet hij", select([
-      ["web","Website openen"],["program","Programma openen"],["keys","Sneltoets"],["media","Muziek bedienen"],
+      ["web","Website openen"],["program","Programma openen"],["cmd","Commando uitvoeren (cmd)"],["ps","Commando uitvoeren (PowerShell)"],["aout.next","Geluid wisselen (box / koptelefoon)"],["keys","Sneltoets"],["media","Muziek bedienen"],
       ["volume.mute_toggle","Geluid aan / uit"],["mic.mute_toggle","Microfoon aan / uit"],["system.lock","Pc vergrendelen"],
     ], kind, v => edit(() => setAction(w, defaults[v] || v)))));
-    if (kind === "web" || kind === "program") {
+    if (kind === "cmd" || kind === "ps") {
+      const n = kind === "cmd" ? 4 : 3;
+      const i = el("textarea", { value: w.action.slice(n), spellcheck:false, rows:3 });
+      i.onchange = () => edit(() => w.action = (kind === "cmd" ? "cmd:" : "ps:") + i.value.trim().replace(/\r?\n/g, kind === "cmd" ? " & " : "; "));
+      box.append(field(kind === "cmd" ? "Commando (zoals in cmd.exe)" : "Commando (zoals in PowerShell)", i));
+      box.append(el("div", { className:"hint", textContent:"Draait onzichtbaar op je pc. Na afloop laat de tablet kort zien hoe het ging (Klaar of Fout, met de laatste regel uitvoer). Duurt het langer dan 25 seconden, dan wordt het gestopt. Alleen commando's die je zelf vertrouwt." }));
+    } else if (kind === "aout.next") {
+      box.append(el("div", { className:"hint", textContent:"Wisselt het geluid van je pc naar het volgende apparaat (bijvoorbeeld koptelefoon, luidsprekers of monitor). Voor een lijst om uit te kiezen: voeg de widget Geluidsuitgang toe." }));
+    } else if (kind === "web" || kind === "program") {
       const i = el("input", { value: w.action.slice(4), spellcheck:false });
       i.onchange = () => edit(() => {
         let v = i.value.trim();
