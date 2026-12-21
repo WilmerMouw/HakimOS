@@ -90,6 +90,14 @@ fn subst(s: &str, id: &str, arg: &str, value: Option<f64>) -> String {
     out
 }
 
+/// Extensions say "powershell"; on Linux that program is called `pwsh` (PowerShell 7, free from Microsoft).
+fn native(exe: std::path::PathBuf) -> std::path::PathBuf {
+    if cfg!(not(windows)) && exe.as_os_str() == "powershell" {
+        return "pwsh".into();
+    }
+    exe
+}
+
 fn hide(c: &mut Command) {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(c, 0x0800_0000);
@@ -116,7 +124,7 @@ pub fn invoke(action: &str, value: Option<f64>) -> Result<Option<String>, String
     let d = dir().join(id);
     let exe = if d.join(prog).is_file() { d.join(prog) } else { prog.into() };
     let args: Vec<String> = c["exec"]["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).map(|a| subst(a, id, arg, value)).collect();
-    let mut p = Command::new(exe);
+    let mut p = Command::new(native(exe));
     p.args(args).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     hide(&mut p);
     p.spawn().map_err(|e| e.to_string())?;
@@ -224,7 +232,7 @@ fn start(id: &str) -> Option<Child> {
     let args: Vec<&str> = m["run"]["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).collect();
     let d = dir().join(id);
     let exe = if d.join(cmd).is_file() { d.join(cmd) } else { cmd.into() };
-    let mut c = Command::new(exe);
+    let mut c = Command::new(native(exe));
     c.args(args).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     hide(&mut c);
     let mut child = c.spawn().ok()?;

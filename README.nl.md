@@ -30,7 +30,7 @@ Maakt van een oude Android-tablet een Stream Deck voor je Windows-pc. De tablet 
 
 - **Samsung Galaxy Tab E 9.6 (SM-T560)**: werkt. Niet de SM-T560NU, dat is andere hardware.
 - Samsung Galaxy Tab S2 9.7 (SM-T813): gepland.
-- Pc: Windows 11. Linux-ondersteuning in de agent is onaf en ongetest.
+- Pc: Windows 11, of Ubuntu met minder functies (zie [Studio installeren op Linux](#studio-installeren-op-linux-ubuntu)).
 
 De tablet heeft in deze opzet geen Bluetooth of Wi-Fi, dus alles gaat via USB.
 
@@ -54,6 +54,42 @@ Zet Android platform-tools (adb) in `build/platform-tools/` en draai:
 ```
 
 Dit installeert naar `%USERPROFILE%\tabdeck`, start de agent bij het inloggen en zet een Studio-snelkoppeling op je bureaublad. Open Studio via die snelkoppeling.
+
+## Studio installeren op Linux (Ubuntu)
+
+De agent en de Studio draaien ook op Ubuntu (22.04 of nieuwer, met PipeWire; dat is standaard sinds 22.10). Aan de tablet-kant verandert niets: je zet HakimOS op de tablet zoals hieronder staat en sluit hem met USB aan op de Linux-pc.
+
+**1. Haal de code op**
+
+```bash
+sudo apt-get install -y git
+git clone https://github.com/WilmerMouw/HakimOS.git
+cd HakimOS
+```
+
+**2. Draai het installatieprogramma** (vraagt één keer je sudo-wachtwoord en bouwt daarna een paar minuten):
+
+```bash
+bash install-linux.sh
+```
+
+Het installeert deze pakketten: `build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse`, installeert Rust (via rustup) als je dat nog niet hebt, bouwt de agent, zet alles in `~/.local/share/hakimos` en start de agent bij het inloggen als systemd-gebruikersservice. In je app-menu komt **HakimOS Studio** te staan.
+
+**3. Open de Studio** via het app-menu, of met `~/.local/share/hakimos/bin/tabdeck-agent --studio`. Hij opent in je standaardbrowser.
+
+**4. Sluit de tablet aan**: steek de USB-kabel erin en kies "USB-foutopsporing toestaan" als de tablet dat vraagt. `adb devices` moet de tablet laten zien.
+
+Wat werkt er op Linux, en wat nog niet:
+
+| Werkt | Alleen Windows (voorlopig) |
+|---|---|
+| Studio, indelingen, tabbladen, thema's, knoppen, sneltoetsen (via `xdotool`, X11-sessie), programma's en websites openen, pc vergrendelen, systeemvolume en microfoon (via `wpctl`), spelletjes en andere extensies zonder PowerShell | Volume per programma en geluidsbalkjes, tabblad per programma, scherm spiegelen (tweede monitor), tekenen op het pc-scherm, geluidsuitgang wisselen, tabletscherm delen in Discord |
+
+Extensies met PowerShell (weer, agenda, downloads, ...) hebben PowerShell 7 nodig: installeer die met de [instructies van Microsoft](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu) en de extensie gebruikt automatisch `pwsh`.
+
+Let op: de Linux-versie is nog niet getest op een echte Ubuntu-pc. Gaat er iets mis, open dan een issue met de uitvoer van `journalctl --user -u hakimos-agent`.
+
+Weghalen: `systemctl --user disable --now hakimos-agent` en verwijder `~/.local/share/hakimos`.
 
 ## Op de tablet zetten
 

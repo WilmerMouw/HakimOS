@@ -30,7 +30,7 @@ Turns an old Android tablet into a Stream Deck-style control surface for your Wi
 
 - **Samsung Galaxy Tab E 9.6 (SM-T560)**: works. Not the SM-T560NU, which is different hardware.
 - Samsung Galaxy Tab S2 9.7 (SM-T813): planned.
-- PC: Windows 11. Linux support in the agent is unfinished and untested.
+- PC: Windows 11, or Ubuntu with fewer features (see [Install the Studio on Linux](#install-the-studio-on-linux-ubuntu)).
 
 The tablet has no Bluetooth or Wi-Fi in this setup, so everything goes over USB.
 
@@ -54,6 +54,42 @@ Put the Android platform-tools (adb) in `build/platform-tools/`, then run:
 ```
 
 This installs to `%USERPROFILE%\tabdeck`, starts the agent at login, and puts a Studio shortcut on your desktop. Open Studio from that shortcut.
+
+## Install the Studio on Linux (Ubuntu)
+
+The agent and Studio also run on Ubuntu (22.04 or newer, with PipeWire, the default since 22.10). The tablet side is the same: you put HakimOS on the tablet as described below, and plug it into the Linux PC over USB.
+
+**1. Get the code**
+
+```bash
+sudo apt-get install -y git
+git clone https://github.com/WilmerMouw/HakimOS.git
+cd HakimOS
+```
+
+**2. Run the installer** (asks for your sudo password once, then needs a few minutes to build):
+
+```bash
+bash install-linux.sh
+```
+
+It installs these packages: `build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse`, installs Rust (via rustup) if you do not have it, builds the agent, copies everything to `~/.local/share/hakimos`, and starts the agent as a systemd user service at login. A **HakimOS Studio** entry appears in your app menu.
+
+**3. Open Studio** from the app menu, or run `~/.local/share/hakimos/bin/tabdeck-agent --studio`. It opens in your default browser.
+
+**4. Connect the tablet**: plug in the USB cable and accept "Allow USB debugging" if the tablet asks. `adb devices` should list it.
+
+What works on Linux, and what does not yet:
+
+| Works | Windows only (for now) |
+|---|---|
+| Studio, layouts, tabs, themes, buttons, shortcuts (via `xdotool`, X11 session), launching programs and websites, locking the PC, system volume and microphone (via `wpctl`), games and other extensions that do not need PowerShell | Per-app volume and level meters, tab switching per program, screen mirror (second monitor), drawing on the PC screen, audio output switching, Discord screen sharing of the tablet |
+
+Extensions that use PowerShell (weather, calendar, downloads, ...) need PowerShell 7: install it from [Microsoft's instructions](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu) and the extension will use `pwsh` automatically.
+
+Note: the Linux version could not be tested on a real Ubuntu machine yet. If something fails, open an issue with the output of `journalctl --user -u hakimos-agent`.
+
+To remove it again: `systemctl --user disable --now hakimos-agent` and delete `~/.local/share/hakimos`.
 
 ## Put it on the tablet
 

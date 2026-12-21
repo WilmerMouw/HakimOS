@@ -79,9 +79,31 @@ pub fn run(target: &str) -> Result<(), String> {
     std::process::Command::new("cmd").args(["/C", "start", "", target]).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Key combinations on Linux go through `xdotool` (X11; on Wayland it needs XWayland windows or `ydotool`).
 #[cfg(target_os = "linux")]
-pub fn keys(_: &str) -> Result<(), String> {
-    Err("key actions are not implemented on Linux yet".into())
+pub fn keys(combo: &str) -> Result<(), String> {
+    let mut names = vec![];
+    for k in combo.split('+') {
+        names.push(match k {
+            "ctrl" => "ctrl".to_string(),
+            "shift" => "shift".to_string(),
+            "alt" => "alt".to_string(),
+            "win" => "super".to_string(),
+            "tab" => "Tab".to_string(),
+            "enter" => "Return".to_string(),
+            "esc" => "Escape".to_string(),
+            "space" => "space".to_string(),
+            "media_play" => "XF86AudioPlay".to_string(),
+            "media_next" => "XF86AudioNext".to_string(),
+            "media_prev" => "XF86AudioPrev".to_string(),
+            "media_stop" => "XF86AudioStop".to_string(),
+            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.to_string(),
+            k if k.strip_prefix('f').and_then(|n| n.parse::<u16>().ok()).is_some_and(|n| (1..=24).contains(&n)) => k.to_uppercase(),
+            k => return Err(format!("unknown key {k:?}")),
+        });
+    }
+    let st = std::process::Command::new("xdotool").arg("key").arg(names.join("+")).status().map_err(|e| format!("xdotool is not installed: {e}"))?;
+    if st.success() { Ok(()) } else { Err("xdotool failed".into()) }
 }
 #[cfg(target_os = "linux")]
 pub fn lock() -> Result<(), String> {

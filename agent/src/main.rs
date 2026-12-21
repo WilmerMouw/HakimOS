@@ -209,7 +209,17 @@ fn local_epoch() -> i64 {
     days * 86400 + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
 }
 #[cfg(not(windows))]
-fn local_epoch() -> i64 { 0 }
+fn local_epoch() -> i64 {
+    // `date +%s:%z` gives "1700000000:+0100": seconds since 1970 and the local offset
+    let Ok(o) = std::process::Command::new("date").arg("+%s:%z").output() else { return 0 };
+    let t = String::from_utf8_lossy(&o.stdout);
+    let Some((secs, z)) = t.trim().split_once(':') else { return 0 };
+    let secs: i64 = secs.parse().unwrap_or(0);
+    let sign = if z.starts_with('-') { -1 } else { 1 };
+    let digits = z.trim_start_matches(['+', '-']);
+    let off = if digits.len() == 4 { digits[..2].parse::<i64>().unwrap_or(0) * 3600 + digits[2..].parse::<i64>().unwrap_or(0) * 60 } else { 0 };
+    secs + sign * off
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

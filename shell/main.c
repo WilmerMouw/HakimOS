@@ -37,7 +37,8 @@ typedef struct {
     char type[16], action[160], state[64], label_state[32], unit[12];
     int max;
     int step;
-    int confirm, cooldown, silent, snap;
+    int confirm, cooldown, silent, snap, hide_empty, muted, mute_prev;
+    lv_obj_t *mbtn;
     uint32_t last_fire;
     char done[64], confirm_text[64], long_action[160];
 } widget_t;
@@ -45,7 +46,7 @@ static widget_t W[MAX_W]; static int nW;
 static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status, *tabstrip;
 static int nP, page, SW = 1280, SH = 800;
 /* look and behaviour settings from the profile's "ui" block */
-static int start_page, idle_min, dim_sec = 0, dim_level = 20, ui_clock = 1, ui_batt = 1, ui_stat = 1, ui_24h = 1, ui_small, tab_flat;
+static int page_forced, start_page, idle_min, dim_sec = 0, dim_level = 20, ui_clock = 1, ui_batt = 1, ui_stat = 1, ui_24h = 1, ui_small, tab_flat;
 static uint32_t tab_base[MAX_P];
 static int screen_on = 1, bright = 78;       /* bright: percent of the backlight's range */
 #ifdef __linux__
@@ -119,6 +120,7 @@ static void add_image(const char *id, const char *b64) {
 }
 
 static void show_page(int p);
+static void on_mute(lv_event_t *e);
 static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *f, uint32_t color);
 static void plain(lv_obj_t *o, int radius);
 static void do_action(widget_t *w, const char *action) {
@@ -222,6 +224,8 @@ static void refresh(void) {
         cJSON *v = cJSON_GetObjectItem(values, w->state);
         if (cJSON_IsNumber(v)) {
             int n = v->valueint, held = lv_obj_has_state(w->obj, LV_STATE_PRESSED);
+            if (w->hide_empty) { if (n < 0) lv_obj_add_flag(w->card, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(w->card, LV_OBJ_FLAG_HIDDEN); }
+            if (w->mbtn && n > 0 && w->muted && !held) { w->muted = 0; lv_obj_set_style_bg_color(w->mbtn, lv_color_hex(0x2a2d36), 0); }
             if (n < 0) {
                 lv_obj_add_state(w->obj, LV_STATE_DISABLED);
                 lv_obj_set_style_opa(w->card, LV_OPA_40, 0);
@@ -612,14 +616,14 @@ static void add_widget0(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw,
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
         w->obj = card;
-        extras_draw(card, iw, ih);
+        extras_draw(card, iw, ih, num(it, "monitor", 1));
         return;
     }
     if (!strcmp(w->type, "mirror")) {
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
         w->obj = card;
-        extras_mirror(card, iw, ih, num(it, "monitor", 1), num(it, "fps", 15));
+        extras_mirror(card, iw, ih, num(it, "monitor", 1), num(it, "fps", 30));
         return;
     }
     if (!strcmp(w->type, "camera")) {
@@ -792,11 +796,31 @@ static void add_widget0(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw,
             lv_obj_align(w->meter, LV_ALIGN_TOP_RIGHT, -16, top + 10);
         }
     }
+    if (!strcmp(w->type, "slider") && cJSON_IsTrue(cJSON_GetObjectItem(it, "muteBtn"))) {   /* own mute button for this slider */
+        int bs = iw > 150 ? 44 : 36;
+        w->mbtn = lv_button_create(card);
+        lv_obj_set_size(w->mbtn, bs, bs);
+        lv_obj_align(w->mbtn, LV_ALIGN_TOP_RIGHT, -6, 6);
+        lv_obj_set_style_radius(w->mbtn, 8, 0);
+        lv_obj_set_style_bg_color(w->mbtn, lv_color_hex(0x2a2d36), 0);
+        lv_obj_set_style_shadow_width(w->mbtn, 0, 0);
+        lv_obj_t *ic = lv_label_create(w->mbtn); lv_label_set_text(ic, LV_SYMBOL_MUTE); lv_obj_center(ic);
+        lv_obj_add_event_cb(w->mbtn, on_mute, LV_EVENT_CLICKED, w);
+    }
     lv_obj_add_event_cb(w->obj, on_event, LV_EVENT_VALUE_CHANGED, w);
     lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_PRESSED, w);
     lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_VALUE_CHANGED, w);
 }
 
+static void on_mute(lv_event_t *e) {
+    widget_t *w = lv_event_get_user_data(e);
+    if (lv_obj_has_state(w->obj, LV_STATE_DISABLED)) return;
+    if (!w->muted) { int v = lv_slider_get_value(w->obj); w->mute_prev = v > 0 ? v : 50; lv_slider_set_value(w->obj, 0, LV_ANIM_OFF); w->muted = 1; }
+    else { lv_slider_set_value(w->obj, w->mute_prev, LV_ANIM_OFF); w->muted = 0; }
+    lv_obj_set_style_bg_color(w->mbtn, lv_color_hex(w->muted ? COL_ALERT : 0x2a2d36), 0);
+    sound_play(SOUND_CLICK);
+    do_action(w, w->action);
+}
 static int style_code(const char *s) { return !strcmp(s, "flat") ? 0 : !strcmp(s, "soft") ? 1 : !strcmp(s, "glass") ? 2 : !strcmp(s, "neon") ? 3 : 4; }
 static int yes(cJSON *o, const char *k) { return cJSON_IsTrue(cJSON_GetObjectItem(o, k)); }
 
@@ -805,7 +829,7 @@ static void style_post(widget_t *w, cJSON *it) {
     lv_obj_t *c = w->card;
     if (!c) return;
     int is_btn = !strcmp(w->type, "button");
-    w->confirm = yes(it, "confirm"); w->cooldown = num(it, "cooldown", 0); w->silent = yes(it, "silent"); w->snap = num(it, "step", 0);
+    w->confirm = yes(it, "confirm"); w->cooldown = num(it, "cooldown", 0); w->silent = yes(it, "silent"); w->hide_empty = yes(it, "hideEmpty"); w->snap = num(it, "step", 0);
     snprintf(w->done, sizeof w->done, "%s", str(it, "doneText"));
     snprintf(w->confirm_text, sizeof w->confirm_text, "%s", str(it, "confirmText"));
     snprintf(w->long_action, sizeof w->long_action, "%s", str(it, "longAction"));
@@ -1043,7 +1067,7 @@ static void build_ui(cJSON *profile) {
     lv_obj_align(status, LV_ALIGN_TOP_RIGHT, -gap * 2, ty + gap + 2);
     if (!status_w) lv_obj_add_flag(status, LV_OBJ_FLAG_HIDDEN);
     update_status();
-    { static int first = 1; start_page = num(ui, "startPage", 1) - 1; if (start_page < 0 || start_page >= nP) start_page = 0; if (first) { page = start_page; first = 0; } }
+    { static int first = 1; start_page = num(ui, "startPage", 1) - 1; if (start_page < 0 || start_page >= nP) start_page = 0; if (first) { if (!page_forced) page = start_page; first = 0; } }
     extras_profile(profile, SW, SH);
     if (nP) show_page(page);
     refresh();
@@ -1358,7 +1382,7 @@ int main(int argc, char **argv) {
     const char *shot = NULL, *test = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--size") && i + 1 < argc) sscanf(argv[++i], "%dx%d", &SW, &SH);
-        else if (!strcmp(argv[i], "--page") && i + 1 < argc) page = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--page") && i + 1 < argc) { page = atoi(argv[++i]); page_forced = 1; }
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--selftest") && i + 1 < argc) test = argv[++i];
     }

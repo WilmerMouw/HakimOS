@@ -140,12 +140,18 @@ fn run_command(text: &str, powershell: bool) -> Result<(), String> {
     }
     std::thread::spawn(move || {
         let mut c = if powershell {
-            let mut c = Command::new("powershell");
+            let mut c = Command::new(if cfg!(windows) { "powershell" } else { "pwsh" });
             c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &text]);
             c
         } else {
+            #[cfg(windows)]
             let mut c = Command::new("cmd");
+            #[cfg(windows)]
             c.args(["/C", &text]);
+            #[cfg(not(windows))]
+            let mut c = Command::new("sh");
+            #[cfg(not(windows))]
+            c.args(["-c", &text]);
             c
         };
         c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());

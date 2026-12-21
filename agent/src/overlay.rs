@@ -5,7 +5,7 @@
 use std::sync::{mpsc, Mutex, OnceLock};
 
 pub enum Ev {
-    Stroke { x: f32, y: f32, color: u32, size: i32 },
+    Stroke { x: f32, y: f32, color: u32, size: i32, mon: usize },
     Lift,
     Clear,
     Undo,
@@ -33,7 +33,7 @@ pub fn handle(v: &serde_json::Value) {
     let color = v["c"].as_str().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).unwrap_or(0xff3b30) & 0xffffff;
     let size = v["s"].as_i64().unwrap_or(6).clamp(2, 40) as i32;
     match v["n"].as_i64().unwrap_or(0) {
-        1 => send(Ev::Stroke { x: x.clamp(0.0, 1.0), y: y.clamp(0.0, 1.0), color, size }),
+        1 => send(Ev::Stroke { x: x.clamp(0.0, 1.0), y: y.clamp(0.0, 1.0), color, size, mon: v["m"].as_u64().unwrap_or(1).clamp(1, 9) as usize }),
         _ => send(Ev::Lift),
     }
 }
@@ -170,13 +170,15 @@ fn run(rx: mpsc::Receiver<Ev>) {
     }
 
     unsafe {
-        let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        // one window over all monitors together; a stroke lands on the monitor the tablet is showing
+        let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+        let (sw, sh) = (GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1), GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1));
         let inst = GetModuleHandleW(None).unwrap();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: w!("HakimOSOverlay"), ..Default::default() };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("HakimOSOverlay"), w!(""), WS_POPUP, 0, 0, sw, sh, None, None, inst, None,
+            w!("HakimOSOverlay"), w!(""), WS_POPUP, vx, vy, sw, sh, None, None, inst, None,
         );
         let Ok(hwnd) = hwnd else { return };
         let screen = GetDC(None);
@@ -200,8 +202,9 @@ fn run(rx: mpsc::Receiver<Ev>) {
 
         loop {
             match rx.recv_timeout(Duration::from_millis(16)) {
-                Ok(Ev::Stroke { x, y, color, size }) => {
-                    let p = ((x * (sw - 1) as f32) as f64, (y * (sh - 1) as f32) as f64);
+                Ok(Ev::Stroke { x, y, color, size, mon }) => {
+                    let (l, t, r, b) = crate::mirror::monitor_rect(mon);
+                    let p = (((l - vx) as f32 + x * (r - l - 1) as f32) as f64, ((t - vy) as f32 + y * (b - t - 1) as f32) as f64);
                     pen = (color, size);
                     if last.is_none() {
                         before.copy_from_slice(&canvas); // a new stroke starts here

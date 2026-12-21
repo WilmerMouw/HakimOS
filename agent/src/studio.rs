@@ -26,10 +26,14 @@ fn token() -> String {
 pub fn open() {
     // The token travels in the fragment, which browsers never send over the network.
     let url = format!("http://{}/#{}", addr(), token());
-    let edge = std::process::Command::new("cmd").args(["/C", "start", "", "msedge", &format!("--app={url}")]).status();
-    if !edge.map(|s| s.success()).unwrap_or(false) {
-        let _ = crate::input::run(&url);
+    #[cfg(windows)]
+    {
+        let edge = std::process::Command::new("cmd").args(["/C", "start", "", "msedge", &format!("--app={url}")]).status();
+        if edge.map(|s| s.success()).unwrap_or(false) {
+            return;
+        }
     }
+    let _ = crate::input::run(&url);
 }
 
 fn validate(p: &Value) -> Result<(), String> {
