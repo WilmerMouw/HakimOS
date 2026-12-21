@@ -62,8 +62,37 @@ static void play(int fd, int kind, int volume) {
     ioctl(fd, SNDRV_PCM_IOCTL_DRAIN);
 }
 
+/* Some chips (the Tab S2's DSP) only make sound the first time when the stream is stopped after every beep.
+   With HAKIM_SND_KEEP the stream never stops: silence is written all the time and the beeps are mixed in. */
+static void keep_running(int fd) {
+    short buf[CHUNK * 2];
+    int kind = -1, pos = 0, volume = 50;
+    ioctl(fd, SNDRV_PCM_IOCTL_PREPARE);
+    for (;;) {
+        pthread_mutex_lock(&lock);
+        if (pending >= 0) { kind = pending; pos = 0; volume = vol; pending = -1; }
+        pthread_mutex_unlock(&lock);
+        static const int period[] = {40, 24, 60}, frames[] = {1680, 672, 2400};
+        int len = kind >= 0 ? frames[kind] : 0, per = kind >= 0 ? period[kind] : 1, amp = kind >= 0 ? volume * (kind == SOUND_TICK ? 70 : 120) : 0;
+        for (int i = 0; i < CHUNK; i++) {
+            int n = pos + i, sm = 0;
+            if (kind >= 0 && n < len) {
+                int ph = n % per, tri = (ph < per / 2 ? ph : per - ph) * 4 * 1024 / per - 1024;
+                long long env = (long long)(len - n) * (len - n) * 1024 / ((long long)len * len);
+                sm = (int)(tri * env / 1024 * amp / 1024);
+            }
+            buf[2 * i] = buf[2 * i + 1] = (short)sm;
+        }
+        pos += CHUNK;
+        if (kind >= 0 && pos >= len) kind = -1;
+        struct snd_xferi x = { .buf = buf, .frames = CHUNK };
+        if (ioctl(fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x)) ioctl(fd, SNDRV_PCM_IOCTL_PREPARE);
+    }
+}
+
 static void *worker(void *arg) {
     int fd = (int)(long)arg;
+    if (getenv("HAKIM_SND_KEEP")) keep_running(fd);
     for (;;) {
         pthread_mutex_lock(&lock);
         while (pending < 0) pthread_cond_wait(&wake, &lock);

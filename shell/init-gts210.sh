@@ -28,7 +28,20 @@ done
     $M "SPO Playback Switch" 1; $M "SPK Switch" 1
     $M "DAC1 Playback Volume" 175; $M "Speaker Playback Volume" 30
 ) > /tmp/audio-init.log 2>&1
+# Bluetooth: no kernel driver for this chip, so /tabdeck/btu talks to it from userspace. The data partition keeps the address and pairings.
+(
+    mkdir -p /mnt/tabdata
+    mount -t ext4 -o rw /dev/block/mmcblk0p39 /mnt/tabdata 2>/dev/null
+    mkdir -p /mnt/tabdata/bt
+    [ -x /tabdeck/btu ] || exit 0
+    while true; do
+        echo 0 > /sys/class/rfkill/rfkill0/state
+        /tabdeck/btu > /tmp/btu.log 2>&1
+        sleep 3
+    done
+) &
 export HAKIM_MIXER_SET=1
+export HAKIM_SND_KEEP=1
 while true; do
     /tabdeck/tabdeck /tabdeck/profile.json > /tmp/tabdeck.log 2>&1
     sleep 2

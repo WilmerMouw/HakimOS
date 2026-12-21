@@ -63,8 +63,8 @@
    ],
    "screenshots": [],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/calendar-1.0.0.zip",
-   "sha256": "fe8996c3f3b8b5b49b22bf5bac57e522924cc71c4474780071a21c101669c297",
-   "size": 2122
+   "sha256": "33262e9b53448404df596495e9e43f7b48216001882c7780ef2f94ccd5f6e585",
+   "size": 3475
   },
   {
    "id": "clipboard",
@@ -105,8 +105,8 @@
    ],
    "screenshots": [],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/downloads-1.0.0.zip",
-   "sha256": "1870a45e98aa0523e27e2caafec900016755bd164ba4892916e06a456d870530",
-   "size": 1840
+   "sha256": "d8ed6c600043438deb3d80222be5390bdb1a705d8b433507d0f20c6bf7a529cc",
+   "size": 2850
   },
   {
    "id": "drawing",
@@ -220,8 +220,8 @@
     "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/music.png"
    ],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/music-1.0.0.zip",
-   "sha256": "f5c98de77ea064e543c7e017fb07480d368289a18e3d2920ebdf5ebc71428346",
-   "size": 2269
+   "sha256": "6046691782942fdd95a39f18942be509e2ee028f6281a7b67943f05668ad6400",
+   "size": 2971
   },
   {
    "id": "pc-monitor",
@@ -245,8 +245,8 @@
    ],
    "screenshots": [],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/pc-monitor-1.1.0.zip",
-   "sha256": "4f58c4c7590bd228915517a7b40012352a974d6c68ecfba606b784124e147b88",
-   "size": 1806
+   "sha256": "d1cad0b3caa5fa34e59e91124beed6748e28167616b3f807b56ef2d288de31b5",
+   "size": 2804
   },
   {
    "id": "pomodoro",
@@ -269,8 +269,8 @@
    ],
    "screenshots": [],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/pomodoro-1.0.0.zip",
-   "sha256": "c3349a7d6fe25344164dc1e3e78463448ba5806d85c41af2a4986a54eb518e68",
-   "size": 2440
+   "sha256": "5665c8a3302ab3851666bdc099b532b533515d144d1a09724f4ddf683dace819",
+   "size": 4024
   },
   {
    "id": "programming",
@@ -343,8 +343,8 @@
    ],
    "screenshots": [],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/soundboard-1.0.0.zip",
-   "sha256": "cf075934dcf4a86da0b55c58965886c80b679d1b8f6a06084d5af473c277af09",
-   "size": 22247
+   "sha256": "b0a371384ce13579b38d5ef7c0f3cd087be9aa4fe5584032d84791550f884062",
+   "size": 22663
   },
   {
    "id": "weather",
@@ -373,8 +373,8 @@
     "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/weather.png"
    ],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/weather-1.1.0.zip",
-   "sha256": "8fd4e283b8ad7bbc68fac2c97a126161fcb8a39295714730533ea115c8130e65",
-   "size": 2838
+   "sha256": "156aebeded0b4b05358c5448eeaaba31028244bd899c55165f36c032fa528e9d",
+   "size": 4599
   },
   {
    "id": "work-env",
@@ -421,8 +421,8 @@
     "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/screenshots/world-map.png"
    ],
    "zip": "https://raw.githubusercontent.com/WilmerMouw/HakimOS/main/registry/zips/world-map-1.0.0.zip",
-   "sha256": "e16209fa93c988cc18242097a5d62f698f65c4e9a8d70c11b027fbc1001686de",
-   "size": 1775
+   "sha256": "45d13cea8d8d295a96b4aa7b0c09b2a446530843fcee5e38e4908da6e3a9919a",
+   "size": 2556
   }
  ]
 }

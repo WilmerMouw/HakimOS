@@ -46,6 +46,11 @@ add("tabdeck", 0o40755, b"")
 add("tabdeck/tabdeck", 0o100755, (root / "build/tabdeck-shell-arm").read_bytes())
 if len(sys.argv) <= 3:
     add("tabdeck/btaudiod", 0o100755, (root / "build/btaudiod").read_bytes())
+if (root / "build/btu").exists() and (root / "build/btfw").is_dir() and len(sys.argv) > 3:   # Tab S2: Bluetooth in userspace + the chip's firmware (taken from the stock system image, not in the repo)
+    add("tabdeck/btu", 0o100755, (root / "build/btu").read_bytes())
+    add("tabdeck/btfw", 0o40755, b"")
+    for f in sorted((root / "build/btfw").iterdir()):
+        add("tabdeck/btfw/" + f.name, 0o100644, f.read_bytes())
 if (root / "build/mix").exists() and len(sys.argv) > 3:
     add("tabdeck/mix", 0o100755, (root / "build/mix").read_bytes())
 add("tabdeck/profile.json", 0o100644, (root / "profiles/default.json").read_bytes())

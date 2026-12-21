@@ -90,12 +90,21 @@ fn subst(s: &str, id: &str, arg: &str, value: Option<f64>) -> String {
     out
 }
 
-/// Extensions say "powershell"; on Linux that program is called `pwsh` (PowerShell 7, free from Microsoft).
-fn native(exe: std::path::PathBuf) -> std::path::PathBuf {
-    if cfg!(not(windows)) && exe.as_os_str() == "powershell" {
-        return "pwsh".into();
+/// On Linux there is no PowerShell: an extension's `powershell ... -File x.ps1 args` runs `python3 x.py args` instead
+/// when the extension ships that Python version next to the script. Returns None when there is no Linux version.
+fn linux_port(dir: &std::path::Path, cmd: &str, args: Vec<String>) -> Option<(String, Vec<String>)> {
+    if cfg!(windows) || cmd != "powershell" {
+        return Some((cmd.to_string(), args));
     }
-    exe
+    let i = args.iter().position(|a| a.eq_ignore_ascii_case("-File"))?;
+    let script = args.get(i + 1)?;
+    let py = std::path::Path::new(script).with_extension("py");
+    if !dir.join(&py).is_file() {
+        return None;
+    }
+    let mut out = vec![py.to_string_lossy().to_string()];
+    out.extend(args[i + 2..].iter().cloned());
+    Some(("python3".to_string(), out))
 }
 
 fn hide(c: &mut Command) {
@@ -122,9 +131,10 @@ pub fn invoke(action: &str, value: Option<f64>) -> Result<Option<String>, String
     }
     let prog = c["exec"]["cmd"].as_str().ok_or("exec.cmd ontbreekt")?;
     let d = dir().join(id);
-    let exe = if d.join(prog).is_file() { d.join(prog) } else { prog.into() };
     let args: Vec<String> = c["exec"]["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).map(|a| subst(a, id, arg, value)).collect();
-    let mut p = Command::new(native(exe));
+    let (prog, args) = linux_port(&d, prog, args).ok_or("deze extensie werkt nog niet op Linux")?;
+    let exe = if d.join(&prog).is_file() { d.join(&prog) } else { prog.into() };
+    let mut p = Command::new(exe);
     p.args(args).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     hide(&mut p);
     p.spawn().map_err(|e| e.to_string())?;
@@ -229,10 +239,11 @@ pub fn install(bytes: &[u8]) -> Result<String, String> {
 fn start(id: &str) -> Option<Child> {
     let m = manifest(id)?;
     let cmd = m["run"]["cmd"].as_str()?;
-    let args: Vec<&str> = m["run"]["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).collect();
+    let args: Vec<String> = m["run"]["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).map(String::from).collect();
     let d = dir().join(id);
-    let exe = if d.join(cmd).is_file() { d.join(cmd) } else { cmd.into() };
-    let mut c = Command::new(native(exe));
+    let (cmd, args) = linux_port(&d, cmd, args)?;
+    let exe = if d.join(&cmd).is_file() { d.join(&cmd) } else { cmd.into() };
+    let mut c = Command::new(exe);
     c.args(args).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     hide(&mut c);
     let mut child = c.spawn().ok()?;

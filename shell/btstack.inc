@@ -10,7 +10,7 @@
 #define BTBAUD B921600
 #define BTBAUD_CODE 10
 #endif
-#define FWDIR "/mnt/tabdata/bt/fw/"
+#define FWDIR "/tabdeck/btfw/"
 #define UARTDEV "/dev/ttyHS0"
 static int uart = -1;
 static int bt_dbg;

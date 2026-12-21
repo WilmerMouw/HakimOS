@@ -10,7 +10,7 @@ DEST="$HOME/.local/share/hakimos"
 
 echo "==> 1/5  Packages (needs your sudo password)"
 sudo apt-get update
-sudo apt-get install -y build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse
+sudo apt-get install -y build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse python3 playerctl pulseaudio-utils
 
 echo "==> 2/5  Rust"
 if ! command -v cargo >/dev/null 2>&1; then
@@ -64,5 +64,5 @@ Done.
   * The agent now runs in the background and starts at login.
   * Open Studio from your app menu ("HakimOS Studio"), or run:  $DEST/bin/tabdeck-agent --studio
   * Plug in the tablet over USB and accept "Allow USB debugging" if it asks. Check with:  adb devices
-  * Optional: install PowerShell 7 ("pwsh") if you want the extensions that use PowerShell (weather, calendar, ...).
+  * Extensions run on Python 3 (already on Ubuntu); no PowerShell needed.
 DONE

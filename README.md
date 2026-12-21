@@ -73,7 +73,7 @@ cd HakimOS
 bash install-linux.sh
 ```
 
-It installs these packages: `build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse`, installs Rust (via rustup) if you do not have it, builds the agent, copies everything to `~/.local/share/hakimos`, and starts the agent as a systemd user service at login. A **HakimOS Studio** entry appears in your app menu.
+It installs these packages: `build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse python3 playerctl pulseaudio-utils`, installs Rust (via rustup) if you do not have it, builds the agent, copies everything to `~/.local/share/hakimos`, and starts the agent as a systemd user service at login. A **HakimOS Studio** entry appears in your app menu.
 
 **3. Open Studio** from the app menu, or run `~/.local/share/hakimos/bin/tabdeck-agent --studio`. It opens in your default browser.
 
@@ -85,7 +85,7 @@ What works on Linux, and what does not yet:
 |---|---|
 | Studio, layouts, tabs, themes, buttons, shortcuts (via `xdotool`, X11 session), launching programs and websites, locking the PC, system volume and microphone (via `wpctl`), games and other extensions that do not need PowerShell | Per-app volume and level meters, tab switching per program, screen mirror (second monitor), drawing on the PC screen, audio output switching, Discord screen sharing of the tablet |
 
-Extensions that use PowerShell (weather, calendar, downloads, ...) need PowerShell 7: install it from [Microsoft's instructions](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu) and the extension will use `pwsh` automatically.
+You do **not** need PowerShell on Linux. The extensions weather, PC monitor, calendar, downloads, Pomodoro, world map, soundboard and music have a Python version (`python3` is already on Ubuntu) that is used automatically. Music needs `playerctl` (the installer adds it, no cover art yet; the soundboard uses `paplay`). Not on Linux yet: equalizer, game launcher, work environment.
 
 Note: the Linux version could not be tested on a real Ubuntu machine yet. If something fails, open an issue with the output of `journalctl --user -u hakimos-agent`.
 

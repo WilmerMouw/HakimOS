@@ -20,3 +20,15 @@ Wat voor dit model nodig was:
 Bluetooth: de kernel van dit model heeft geen `hci_uart`/`hci_smd` (geen HCI-lijndiscipline, geen `vhci`), dus er komt geen `hci0`, ook al is de chip (Qualcomm ROME aan `ttyHS0`) aan te zetten via rfkill. Hiervoor is een eigen kernel of een Bluetooth-stack in userspace nodig.
 
 Nog niet gedaan op dit model: wifi (stock `wlan.ko`, SDIO) en de Lahoux-camera.
+
+## Bluetooth (userspace)
+
+The kernel has no driver for this Bluetooth chip (Qualcomm ROME, UART), so `btu` (`shell/btaudiod.c` built with `-DUSERBT`, plus `shell/btstack.inc`) talks to it directly: it powers the chip through rfkill, downloads the firmware, and runs HCI, L2CAP, pairing and A2DP itself. It listens on `127.0.0.1:8792`, the same protocol as `btaudiod` on the Tab E, so the Bluetooth widget works unchanged.
+
+- The firmware files (`rampatch_tlv_*.tlv`, `nvm_tlv_*.bin`) come from your own tablet's stock `/etc/firmware` and are not in this repository. Put them in `build/btfw/` before `make_bootimg.py` and they are added to the boot image under `/tabdeck/btfw/`.
+- The data partition (`mmcblk0p39`, ext4) is mounted at `/mnt/tabdata` at boot and keeps the Bluetooth address and pairings.
+- Status: pairing and connecting with a phone work. Earbuds are not reliably found/connected yet.
+
+## Sound
+
+The audio stream is kept running all the time (`HAKIM_SND_KEEP`): the DSP only played the first beep when the stream was stopped after every beep.

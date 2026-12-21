@@ -73,7 +73,7 @@ cd HakimOS
 bash install-linux.sh
 ```
 
-Het installeert deze pakketten: `build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse`, installeert Rust (via rustup) als je dat nog niet hebt, bouwt de agent, zet alles in `~/.local/share/hakimos` en start de agent bij het inloggen als systemd-gebruikersservice. In je app-menu komt **HakimOS Studio** te staan.
+Het installeert deze pakketten: `build-essential pkg-config curl git adb xdotool wireplumber pipewire-pulse python3 playerctl pulseaudio-utils`, installeert Rust (via rustup) als je dat nog niet hebt, bouwt de agent, zet alles in `~/.local/share/hakimos` en start de agent bij het inloggen als systemd-gebruikersservice. In je app-menu komt **HakimOS Studio** te staan.
 
 **3. Open de Studio** via het app-menu, of met `~/.local/share/hakimos/bin/tabdeck-agent --studio`. Hij opent in je standaardbrowser.
 
@@ -85,7 +85,7 @@ Wat werkt er op Linux, en wat nog niet:
 |---|---|
 | Studio, indelingen, tabbladen, thema's, knoppen, sneltoetsen (via `xdotool`, X11-sessie), programma's en websites openen, pc vergrendelen, systeemvolume en microfoon (via `wpctl`), spelletjes en andere extensies zonder PowerShell | Volume per programma en geluidsbalkjes, tabblad per programma, scherm spiegelen (tweede monitor), tekenen op het pc-scherm, geluidsuitgang wisselen, tabletscherm delen in Discord |
 
-Extensies met PowerShell (weer, agenda, downloads, ...) hebben PowerShell 7 nodig: installeer die met de [instructies van Microsoft](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu) en de extensie gebruikt automatisch `pwsh`.
+Je hebt op Linux **geen** PowerShell nodig. De extensies weer, pc-monitor, agenda, downloads, Pomodoro, wereldkaart, soundboard en muziek hebben een Python-versie (`python3` staat al op Ubuntu) die vanzelf gebruikt wordt. Muziek heeft `playerctl` nodig (het installatieprogramma voegt die toe, nog zonder hoesje; het soundboard gebruikt `paplay`). Nog niet op Linux: equalizer, spelstarter, werkomgeving.
 
 Let op: de Linux-versie is nog niet getest op een echte Ubuntu-pc. Gaat er iets mis, open dan een issue met de uitvoer van `journalctl --user -u hakimos-agent`.
 
