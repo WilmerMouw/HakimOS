@@ -6,6 +6,9 @@
 #include "sound.h"
 #include "extras.h"
 #include "launcher.h"
+#ifdef __linux__
+#include "share.h"
+#endif
 #include <math.h>
 #include <stdio.h>
 #ifdef __linux__
@@ -33,10 +36,16 @@ typedef struct {
     char type[16], action[160], state[64], label_state[32], unit[12];
     int max;
     int step;
+    int confirm, cooldown, silent, snap;
+    uint32_t last_fire;
+    char done[64], confirm_text[64], long_action[160];
 } widget_t;
 static widget_t W[MAX_W]; static int nW;
 static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status, *tabstrip;
 static int nP, page, SW = 1280, SH = 800;
+/* look and behaviour settings from the profile's "ui" block */
+static int start_page, idle_min, dim_sec = 0, dim_level = 20, ui_clock = 1, ui_batt = 1, ui_stat = 1, ui_24h = 1, ui_small, tab_flat;
+static uint32_t tab_base[MAX_P];
 static int screen_on = 1, bright = 78;       /* bright: percent of the backlight's range */
 #ifdef __linux__
 static void set_backlight(int on);
@@ -108,28 +117,83 @@ static void add_image(const char *id, const char *b64) {
     nI++;
 }
 
-static void on_event(lv_event_t *e) {
-    widget_t *w = lv_event_get_user_data(e);
+static void show_page(int p);
+static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *f, uint32_t color);
+static void plain(lv_obj_t *o, int radius);
+static void do_action(widget_t *w, const char *action) {
+    if (!strncmp(action, "page:", 5)) { show_page(atoi(action + 5) - 1); return; }   /* local jump: no PC needed */
     cJSON *m = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "type", "action");
-    cJSON_AddStringToObject(m, "action", w->action);
-    if (!strcmp(w->type, "slider")) cJSON_AddNumberToObject(m, "value", lv_slider_get_value(w->obj));
-    if (!strcmp(w->type, "knob"))   cJSON_AddNumberToObject(m, "value", lv_arc_get_value(w->obj));
+    cJSON_AddStringToObject(m, "action", action);
+    if (!strcmp(w->type, "slider")) {
+        int v = lv_slider_get_value(w->obj);
+        if (w->snap > 1) { v = (v + w->snap / 2) / w->snap * w->snap; if (v != lv_slider_get_value(w->obj)) lv_slider_set_value(w->obj, v, LV_ANIM_OFF); }
+        cJSON_AddNumberToObject(m, "value", v);
+    }
+    if (!strcmp(w->type, "knob")) {
+        int v = lv_arc_get_value(w->obj);
+        if (w->snap > 1) { v = (v + w->snap / 2) / w->snap * w->snap; if (v != lv_arc_get_value(w->obj)) lv_arc_set_value(w->obj, v); }
+        cJSON_AddNumberToObject(m, "value", v);
+    }
     char *s = cJSON_PrintUnformatted(m);
     ws_send(s);
     cJSON_free(s); cJSON_Delete(m);
+    if (w->done[0]) extras_toast(w->done);
+}
+static lv_obj_t *confirm_dlg; static widget_t *confirm_w; static char confirm_action[160];
+static void confirm_close(lv_event_t *e) { (void)e; if (confirm_dlg) lv_obj_delete(confirm_dlg); confirm_dlg = NULL; }
+static void confirm_yes(lv_event_t *e) { (void)e; widget_t *w = confirm_w; char a[160]; snprintf(a, sizeof a, "%s", confirm_action); confirm_close(NULL); if (w) do_action(w, a); }
+static void ask_confirm(widget_t *w, const char *action) {
+    if (confirm_dlg) return;
+    confirm_w = w; snprintf(confirm_action, sizeof confirm_action, "%s", action);
+    confirm_dlg = lv_obj_create(lv_layer_top());
+    plain(confirm_dlg, 0);
+    lv_obj_set_size(confirm_dlg, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(confirm_dlg, lv_color_hex(0), 0); lv_obj_set_style_bg_opa(confirm_dlg, 200, 0);
+    lv_obj_t *card = lv_obj_create(confirm_dlg);
+    plain(card, 24); lv_obj_set_size(card, 560, 260); lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x27272a), 0);
+    lv_obj_t *t = text(card, w->confirm_text[0] ? w->confirm_text : "Weet je het zeker?", &lv_font_montserrat_28, 0xfafafa);
+    lv_obj_set_width(t, 500); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 30);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_button_create(card);
+        plain(b, 16); lv_obj_set_size(b, 220, 80); lv_obj_align(b, LV_ALIGN_BOTTOM_MID, i ? 125 : -125, -26);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i ? 0x2563eb : 0x3f3f46), 0);
+        lv_obj_center(text(b, i ? "Ja" : "Nee", &lv_font_montserrat_20, 0xfafafa));
+        lv_obj_add_event_cb(b, i ? confirm_yes : confirm_close, LV_EVENT_CLICKED, NULL);
+    }
+}
+static void on_event(lv_event_t *e) {
+    widget_t *w = lv_event_get_user_data(e);
+    int is_btn = !strcmp(w->type, "button");
+    if (is_btn && w->cooldown > 0 && w->last_fire && lv_tick_elaps(w->last_fire) < (uint32_t)w->cooldown) return;
+    if (is_btn) w->last_fire = lv_tick_get() | 1;
+    if (is_btn && w->confirm) { ask_confirm(w, w->action); return; }
+    do_action(w, w->action);
+}
+static void on_long(lv_event_t *e) {
+    widget_t *w = lv_event_get_user_data(e);
+    if (!w->long_action[0]) return;
+    if (!w->silent) sound_play(SOUND_CLICK);
+    if (w->confirm) ask_confirm(w, w->long_action); else do_action(w, w->long_action);
 }
 
 static void on_feel(lv_event_t *e) {
     extras_poke();
     widget_t *w = lv_event_get_user_data(e);
-    if (!strcmp(w->type, "button")) { sound_play(SOUND_CLICK); return; }
+    if (!strcmp(w->type, "button")) { if (!w->silent) sound_play(SOUND_CLICK); return; }
     int v = !strcmp(w->type, "slider") ? lv_slider_get_value(w->obj) : lv_arc_get_value(w->obj);
-    if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED && v / 5 != w->step) sound_play(SOUND_TICK);
+    if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED && v / 5 != w->step && !w->silent) sound_play(SOUND_TICK);
     w->step = v / 5;
 }
 
 static void skin_colors(lv_obj_t *o, uint32_t base, int active, uint32_t accent);
+static void tab_paint(int i, int active) {
+    if (!tabs[i]) return;
+    skin_colors(tabs[i], tab_base[i] ? tab_base[i] : COL_CARD, active, COL_ACCENT);
+    if (tab_flat) lv_obj_set_style_bg_opa(tabs[i], active ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+}
 static void show_page(int p) {
     if (p < 0 || p >= nP) p = 0;
     page = p;
@@ -139,7 +203,7 @@ static void show_page(int p) {
     for (int i = 0; i < nP; i++) {
         if (i == p) { lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN); if (ANIM) lv_obj_fade_in(pages[i], 170, 0); }
         else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
-        skin_colors(tabs[i], COL_CARD, i == p, COL_ACCENT);
+        tab_paint(i, i == p);
     }
     if (tabs[p]) lv_obj_scroll_to_view(tabs[p], LV_ANIM_ON);
 }
@@ -272,7 +336,7 @@ static lv_obj_t *make_icon(lv_obj_t *card, cJSON *it, int def_size, int max_size
     const char *sym = symbol_of(str(it, "icon"));
     if (!sym) { *h = 0; return NULL; }
     const lv_font_t *f = size >= 40 ? &lv_font_montserrat_48 : size >= 26 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
-    lv_obj_t *l = text(card, sym, f, COL_TEXT);
+    lv_obj_t *l = text(card, sym, f, color(it, "iconColor", COL_TEXT));
     *h = lv_font_get_line_height(f);
     return l;
 }
@@ -465,7 +529,7 @@ static void led_event(lv_event_t *e) {
     lv_obj_set_style_shadow_opa(w->led, 200, 0);
 }
 
-static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, int ah, int gap) {
+static void add_widget0(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, int ah, int gap) {
     if (nW == MAX_W) return;
     widget_t *w = &W[nW++];
     memset(w, 0, sizeof *w);
@@ -569,7 +633,7 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
         lv_obj_add_flag(w->label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(w->value, LV_OBJ_FLAG_HIDDEN);
         w->obj = card;
-        if (!strcmp(w->type, "clipboard")) extras_clipboard(card, iw, ih); else extras_audioout(card, iw, ih);
+        if (!strcmp(w->type, "clipboard")) extras_clipboard(card, iw, ih, it); else extras_audioout(card, iw, ih, it);
         return;
     }
     if (!strcmp(w->type, "bluetooth")) {
@@ -732,6 +796,70 @@ static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, 
     lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_VALUE_CHANGED, w);
 }
 
+static int style_code(const char *s) { return !strcmp(s, "flat") ? 0 : !strcmp(s, "soft") ? 1 : !strcmp(s, "glass") ? 2 : !strcmp(s, "neon") ? 3 : 4; }
+static int yes(cJSON *o, const char *k) { return cJSON_IsTrue(cJSON_GetObjectItem(o, k)); }
+
+/* Per-widget look and behaviour options from the profile (all optional). */
+static void style_post(widget_t *w, cJSON *it) {
+    lv_obj_t *c = w->card;
+    if (!c) return;
+    int is_btn = !strcmp(w->type, "button");
+    w->confirm = yes(it, "confirm"); w->cooldown = num(it, "cooldown", 0); w->silent = yes(it, "silent"); w->snap = num(it, "step", 0);
+    snprintf(w->done, sizeof w->done, "%s", str(it, "doneText"));
+    snprintf(w->confirm_text, sizeof w->confirm_text, "%s", str(it, "confirmText"));
+    snprintf(w->long_action, sizeof w->long_action, "%s", str(it, "longAction"));
+    if (w->long_action[0]) lv_obj_add_event_cb(c, on_long, LV_EVENT_LONG_PRESSED, w);
+    if (yes(it, "hidden")) lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
+    int op = num(it, "opacity", 100);
+    if (op < 100) lv_obj_set_style_bg_opa(c, op <= 0 ? 0 : op * 255 / 100, 0);
+    int bw = num(it, "border", -1);
+    const char *bc = str(it, "borderColor");
+    if (bw < 0 && bc[0]) bw = 2;
+    if (bw >= 0) { lv_obj_set_style_border_width(c, bw, 0); lv_obj_set_style_border_opa(c, 255, 0); }
+    if (bc[0]) lv_obj_set_style_border_color(c, lv_color_hex(color(it, "borderColor", 0xffffff)), 0);
+    int rd = num(it, "radius", -1);
+    if (rd >= 0) lv_obj_set_style_radius(c, rd, 0);
+    if (yes(it, "glow")) {
+        lv_obj_set_style_shadow_width(c, 34, 0); lv_obj_set_style_shadow_spread(c, 3, 0); lv_obj_set_style_shadow_offset_y(c, 0, 0);
+        lv_obj_set_style_shadow_color(c, lv_color_hex(color(it, "glowColor", COL_ACCENT)), 0); lv_obj_set_style_shadow_opa(c, 210, 0);
+    }
+    if (str(it, "color2")[0]) {
+        lv_obj_set_style_bg_grad_color(c, lv_color_hex(color(it, "color2", w->bg)), 0);
+        lv_obj_set_style_bg_grad_dir(c, yes(it, "gradH") ? LV_GRAD_DIR_HOR : LV_GRAD_DIR_VER, 0);
+    }
+    if (str(it, "pressColor")[0]) { lv_obj_set_style_bg_color(c, lv_color_hex(color(it, "pressColor", w->bg)), LV_STATE_PRESSED); lv_obj_set_style_bg_grad_color(c, lv_color_hex(color(it, "pressColor", w->bg)), LV_STATE_PRESSED); }
+    int ps = num(it, "pressScale", -1);
+    if (ps >= 0) {
+        int sc = 256 * (100 - (ps > 40 ? 40 : ps)) / 100;
+        lv_obj_set_style_transform_pivot_x(c, LV_PCT(50), 0); lv_obj_set_style_transform_pivot_y(c, LV_PCT(50), 0);
+        lv_obj_set_style_transform_scale_x(c, sc, LV_STATE_PRESSED); lv_obj_set_style_transform_scale_y(c, sc, LV_STATE_PRESSED);
+    }
+    if (w->label && !lv_obj_has_flag(w->label, LV_OBJ_FLAG_HIDDEN)) {
+        if (str(it, "textColor")[0]) lv_obj_set_style_text_color(w->label, lv_color_hex(color(it, "textColor", COL_TEXT)), 0);
+        if (yes(it, "upper")) {
+            char b[128]; snprintf(b, sizeof b, "%s", str(it, "label"));
+            for (char *q = b; *q; q++) if (*q >= 'a' && *q <= 'z') *q -= 32;
+            lv_label_set_text(w->label, b);
+        }
+        const char *lp = str(it, "labelPos");
+        if (is_btn && *lp == 't') lv_obj_align(w->label, LV_ALIGN_TOP_MID, 0, 12);
+        else if (is_btn && *lp == 'b') lv_obj_align(w->label, LV_ALIGN_BOTTOM_MID, 0, -12);
+    }
+    if (w->value && !lv_obj_has_flag(w->value, LV_OBJ_FLAG_HIDDEN)) {
+        if (str(it, "valueColor")[0]) lv_obj_set_style_text_color(w->value, lv_color_hex(color(it, "valueColor", COL_TEXT)), 0);
+        const char *vs = str(it, "valueSize");
+        if (*vs) lv_obj_set_style_text_font(w->value, *vs == 's' ? &lv_font_montserrat_20 : *vs == 'm' ? &lv_font_montserrat_28 : &lv_font_montserrat_48, 0);
+    }
+}
+
+static void add_widget(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw, int ah, int gap) {
+    int saved = STYLE, idx = nW;
+    if (str(it, "look")[0]) STYLE = style_code(str(it, "look"));
+    add_widget0(parent, it, cols, rows, aw, ah, gap);
+    STYLE = saved;
+    if (nW > idx) style_post(&W[idx], it);
+}
+
 /* Meters jump up at once and fall back smoothly. */
 static void animate_meters(void) {
     static uint32_t last;
@@ -766,8 +894,9 @@ static void teardown_ui(void) {
 
 static void update_status(void) {
     if (!status) return;
-    char h[96], b[160]; hud_text(h, sizeof h);
-    snprintf(b, sizeof b, "%s\n%s", h, ws_connected() ? "verbonden" : "geen verbinding");
+    char h[96], b[160]; hud_text2(h, sizeof h, ui_clock, ui_batt, ui_24h);
+    const char *conn = ws_connected() ? "verbonden" : "geen verbinding";
+    if (ui_stat && h[0]) snprintf(b, sizeof b, "%s\n%s", h, conn); else if (ui_stat) snprintf(b, sizeof b, "%s", conn); else snprintf(b, sizeof b, "%s", h);
     lv_label_set_text(status, b);
 }
 
@@ -830,34 +959,62 @@ static void build_ui(cJSON *profile) {
         lv_obj_set_style_shadow_color(gl, lv_color_hex(COL_ACCENT), 0); lv_obj_set_style_shadow_width(gl, 36, 0); lv_obj_set_style_shadow_opa(gl, 170, 0);
         lv_obj_remove_flag(gl, LV_OBJ_FLAG_CLICKABLE);
     }
-    int gap = GAP, bar = 64, status_w = 210;
+    int gap = GAP;
+    cJSON *ui = cJSON_GetObjectItem(profile, "ui");
+    int bar = num(ui, "tabHeight", 64);
+    if (bar < 40) bar = 40;
+    if (bar > 110) bar = 110;
+    int tab_bottom = !strcmp(str(ui, "tabPos"), "bottom");
+    tab_flat = !strcmp(str(ui, "tabStyle"), "flat");
+    const char *tfs = str(ui, "tabFont");
+    const lv_font_t *tab_font = *tfs == 's' ? &lv_font_montserrat_16 : *tfs == 'l' ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+    ui_clock = !cJSON_IsFalse(cJSON_GetObjectItem(ui, "showClock")); ui_batt = !cJSON_IsFalse(cJSON_GetObjectItem(ui, "showBattery"));
+    ui_stat = !cJSON_IsFalse(cJSON_GetObjectItem(ui, "showStatus")); ui_24h = !cJSON_IsFalse(cJSON_GetObjectItem(ui, "clock24"));
+    ui_small = !strcmp(str(ui, "statusSize"), "s");
+    idle_min = num(ui, "idleReturnMin", 0); dim_sec = num(ui, "dimAfterSec", 0); dim_level = num(ui, "dimLevel", 20);
+    extras_ui(num(ui, "toastSec", 6) * 1000, !strcmp(str(ui, "toastPos"), "top"));
+    int status_w = (ui_clock || ui_batt || ui_stat) ? (ui_small ? 170 : 210) : 0;
     cJSON *list = cJSON_GetObjectItem(profile, "pages"), *p;
-    int count = cJSON_GetArraySize(list);
+    int count = cJSON_GetArraySize(list), shown_tabs = 0;
     if (count > MAX_P) count = MAX_P;
-    int avail = SW - status_w - gap, tw = count ? avail / count : 0;
+    { int k = 0; cJSON_ArrayForEach(p, list) { if (k++ < count && !cJSON_IsTrue(cJSON_GetObjectItem(p, "hideTab"))) shown_tabs++; } }
+    int avail = SW - status_w - gap, tw = shown_tabs ? avail / shown_tabs : 0;
     if (tw < 130) tw = 130;                              /* many tabs: the bar scrolls sideways */
+    int ty = tab_bottom ? SH - bar : 0, py = tab_bottom ? gap / 2 : bar, tx = 0;
     tabstrip = lv_obj_create(scr);
     plain(tabstrip, 0);
     lv_obj_set_style_bg_opa(tabstrip, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(tabstrip, 0, 0);
+    lv_obj_set_pos(tabstrip, 0, ty);
     lv_obj_set_size(tabstrip, avail + gap, bar);
     lv_obj_add_flag(tabstrip, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(tabstrip, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(tabstrip, LV_SCROLLBAR_MODE_OFF);
+    if (shown_tabs == 0) lv_obj_add_flag(tabstrip, LV_OBJ_FLAG_HIDDEN);
+    int s_style = STYLE, s_radius = RADIUS;
     cJSON_ArrayForEach(p, list) {
         if (nP == MAX_P) break;
         int i = nP++;
-        tabs[i] = lv_button_create(tabstrip);
-        plain(tabs[i], RADIUS < 26 ? RADIUS : 26);
-        skin(tabs[i], COL_CARD, COL_ACCENT, 1);
-        lv_obj_set_pos(tabs[i], gap + i * tw, gap);
-        lv_obj_set_size(tabs[i], tw - gap, bar - gap);
-        lv_obj_center(text(tabs[i], str(p, "title"), &lv_font_montserrat_20, COL_TEXT));
-        lv_obj_add_event_cb(tabs[i], on_tab, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        tabs[i] = NULL; tab_base[i] = 0;
+        if (!cJSON_IsTrue(cJSON_GetObjectItem(p, "hideTab"))) {
+            tab_base[i] = color(p, "tabColor", 0);
+            tabs[i] = lv_button_create(tabstrip);
+            plain(tabs[i], RADIUS < 26 ? RADIUS : 26);
+            skin(tabs[i], tab_base[i] ? tab_base[i] : COL_CARD, COL_ACCENT, 1);
+            if (tab_flat) { lv_obj_set_style_border_width(tabs[i], 0, 0); lv_obj_set_style_shadow_width(tabs[i], 0, 0); }
+            lv_obj_set_pos(tabs[i], gap + tx * tw, gap);
+            lv_obj_set_size(tabs[i], tw - gap, bar - gap);
+            char tt[96]; const char *sym = symbol_of(str(p, "tabIcon"));
+            if (sym) snprintf(tt, sizeof tt, "%s  %s", sym, str(p, "title")); else snprintf(tt, sizeof tt, "%s", str(p, "title"));
+            lv_obj_t *tl = text(tabs[i], tt, tab_font, color(p, "tabTextColor", COL_TEXT));
+            lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT); lv_obj_set_width(tl, tw - gap - 12); lv_obj_set_style_text_align(tl, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_center(tl);
+            lv_obj_add_event_cb(tabs[i], on_tab, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+            tx++;
+        }
         pages[i] = lv_obj_create(scr);
         plain(pages[i], 0);
         lv_obj_set_style_bg_opa(pages[i], LV_OPA_TRANSP, 0);
-        lv_obj_set_pos(pages[i], gap / 2, bar);
+        lv_obj_set_pos(pages[i], gap / 2, py);
         lv_obj_set_size(pages[i], SW - gap, SH - bar - gap / 2);
         cJSON *grid = cJSON_GetObjectItem(p, "grid"), *it;
         cJSON *pt = cJSON_GetObjectItem(p, "theme");
@@ -867,17 +1024,25 @@ static void build_ui(cJSON *profile) {
             COL_CARD = color(pt, "card", COL_CARD); COL_TEXT = color(pt, "text", COL_TEXT);
             COL_ACCENT = color(pt, "accent", COL_ACCENT); COL_DIM = mix(COL_TEXT, COL_CARD, 58);
         }
+        int pgap = num(p, "gap", gap);
+        if (pgap < 0) pgap = 0;
+        if (pgap > 60) pgap = 60;
+        if (str(p, "look")[0]) STYLE = style_code(str(p, "look"));
+        if (num(p, "radius", -1) >= 0) RADIUS = num(p, "radius", RADIUS);
         int cols = num(grid, "cols", 12), rows = num(grid, "rows", 8);
         if (cols < 1) cols = 1;
         if (rows < 1) rows = 1;
         cJSON_ArrayForEach(it, cJSON_GetObjectItem(p, "widgets"))
-            add_widget(pages[i], it, cols, rows, SW - gap, SH - bar - gap / 2, gap);
+            add_widget(pages[i], it, cols, rows, SW - gap, SH - bar - gap / 2, pgap);
+        STYLE = s_style; RADIUS = s_radius;
         COL_CARD = s_card; COL_TEXT = s_text; COL_ACCENT = s_acc; COL_DIM = s_dim;
     }
-    status = text(scr, "", &lv_font_montserrat_20, COL_DIM);
+    status = text(scr, "", ui_small ? &lv_font_montserrat_16 : &lv_font_montserrat_20, COL_DIM);
     lv_obj_set_style_text_align(status, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(status, LV_ALIGN_TOP_RIGHT, -gap * 2, gap + 2);
+    lv_obj_align(status, LV_ALIGN_TOP_RIGHT, -gap * 2, ty + gap + 2);
+    if (!status_w) lv_obj_add_flag(status, LV_OBJ_FLAG_HIDDEN);
     update_status();
+    { static int first = 1; start_page = num(ui, "startPage", 1) - 1; if (start_page < 0 || start_page >= nP) start_page = 0; if (first) { page = start_page; first = 0; } }
     extras_profile(profile, SW, SH);
     if (nP) show_page(page);
     refresh();
@@ -1062,13 +1227,23 @@ static void pump(int ms) {
             }
             cJSON_Delete(m);
         }
+#ifdef __linux__
+        share_tick(pc_up() && values && cJSON_GetNumberValue(cJSON_GetObjectItem(values, "share")) == 1);
+        {   /* start page after a quiet period, and dim the screen */
+            uint32_t idle = lv_display_get_inactive_time(NULL);
+            static int dimmed;
+            if (idle_min > 0 && nP && page != start_page && idle > (uint32_t)idle_min * 60000u) show_page(start_page);
+            if (dim_sec > 0 && screen_on && !dimmed && idle > (uint32_t)dim_sec * 1000u) { int sv = bright; bright = dim_level < 1 ? 1 : dim_level; set_backlight(1); bright = sv; dimmed = 1; }
+            else if (dimmed && (idle < 400 || dim_sec <= 0)) { set_backlight(screen_on); dimmed = 0; }
+        }
+#endif
         {   static uint32_t hud_t; if (!hud_t || lv_tick_elaps(hud_t) > 10000) { hud_t = lv_tick_get() | 1; update_status(); } }
         {   /* cable out for a few seconds: Android-like home screen; PC back: Stream Deck again */
             static uint32_t down_since;
             if (pc_up()) { down_since = 0; if (launcher_visible()) launcher_hide(); }
             else {
                 if (!down_since) down_since = lv_tick_get() | 1;
-                if (!launcher_visible() && lv_tick_elaps(down_since) > 4000) { teardown_ui(); launcher_show(); }
+                if (!launcher_visible() && lv_tick_elaps(down_since) > (uint32_t)launcher_delay_ms()) { teardown_ui(); launcher_show(); }
             }
         }
         if (shown != pc_up() && (status || ws_connected() || shown == -1)) {

@@ -5,6 +5,7 @@ mod mirror;
 mod pcmstream;
 mod shutdown;
 mod overlay;
+mod share;
 mod studio;
 mod sysx;
 
@@ -60,7 +61,7 @@ fn has_widget(profile: &Value, kind: &str) -> bool {
 
 fn allowed(profile: &Value, action: &str) -> bool {
     profile["pages"].as_array().into_iter().flatten().any(|p| {
-        p["widgets"].as_array().into_iter().flatten().any(|w| w["action"].as_str() == Some(action))
+        p["widgets"].as_array().into_iter().flatten().any(|w| w["action"].as_str() == Some(action) || w["longAction"].as_str() == Some(action))
     })
 }
 
@@ -245,6 +246,7 @@ fn main() {
     std::thread::spawn(mirror::serve);
     std::thread::spawn(pcmstream::serve);
     sysx::start();
+    std::thread::spawn(share::serve);
     shutdown::watch();
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || serve(stream));
@@ -259,10 +261,12 @@ fn usb_link(port: String) {
     let spec = format!("tcp:{port}");
     let video = format!("tcp:{}", mirror::port());
     let pcm = format!("tcp:{}", pcmstream::PORT);
+    let share = format!("tcp:{}", share::PORT);
     loop {
         let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &video, &video]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &pcm, &pcm]).output();
+        let _ = std::process::Command::new(&adb).args(["reverse", &share, &share]).output();
         std::thread::sleep(Duration::from_secs(3));
     }
 }
@@ -435,7 +439,7 @@ fn serve(stream: TcpStream) {
                     let r = if a == "sound.volume" {
                         set_sound_volume(v["value"].as_f64())
                     } else if (sysx::is_widget_action(a) && has_widget(&profile, sysx::widget_for(a)))
-                        || (allowed(&profile, a) && (a.starts_with("cmd:") || a.starts_with("ps:") || a == "aout.next"))
+                        || (allowed(&profile, a) && (a.starts_with("cmd:") || a.starts_with("ps:") || a == "aout.next" || a == "share.open"))
                     {
                         sysx::handle(a, v["value"].as_f64()).unwrap_or(Ok(()))
                     } else if allowed(&profile, a) {

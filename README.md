@@ -79,3 +79,17 @@ An extension can run programs on your PC, so only install extensions from people
 - **Commando-knop:** in de Studio kies je bij een knop *Commando uitvoeren (cmd of PowerShell)*. Het draait onzichtbaar op de pc; de tablet toont daarna kort *Klaar* of *Fout* met de laatste regel uitvoer. Na 25 seconden wordt het gestopt.
 - **Klembord:** widget met de laatste 20 gekopieerde teksten (alleen in het geheugen). Tik op een regel om hem weer te kopiëren. Wachtwoordmanagers die hun kopie als geheim markeren worden overgeslagen.
 - **Geluidsuitgang:** widget om het standaard geluidsapparaat van Windows te kiezen, en een knop *Geluid wisselen* die naar het volgende apparaat gaat. Windows moet de apparaten als aparte uitgangen kennen.
+
+## Veel meer instelbaar (Studio)
+
+Alles hieronder stel je in via de Studio; het staat in het profiel (`default.json`).
+
+- **Per onderdeel** (`look, opacity, border, borderColor, radius, glow, glowColor, color2, gradH, pressColor, pressScale, textColor, valueColor, valueSize, iconColor, labelPos, upper`) en gedrag (`confirm, confirmText, doneText, cooldown, silent, longAction, hidden, step`). Een knop met actie `page:N` springt naar tabblad N.
+- **Per tabblad**: `hideTab, tabColor, tabTextColor, tabIcon, gap, radius, look`.
+- **Hele tablet** (`ui`): `tabPos, tabHeight, tabFont, tabStyle, showClock, clock24, showBattery, showStatus, statusSize, startPage, idleReturnMin, dimAfterSec, dimLevel, toastSec, toastPos`.
+- **Beginscherm zonder pc** (`launcher`): titel, ondertitel, kleuren, tegelgrootte, per app naam/kleur/verbergen.
+- Klembord- en geluidsuitgang-widgets: titel, regelhoogte, tekstgrootte, kleuren, apparaten verbergen.
+
+## Tabletscherm delen in Discord
+
+Maak een knop "Tabletscherm delen in Discord" (actie `share.open`). Die opent op de pc een venster "HakimOS tablet" (`http://127.0.0.1:8788/tablet`) met het beeld van de tablet (ongeveer 6 beelden per seconde, alleen zolang het venster open is). Deel dat venster in Discord via Scherm delen, tabblad Vensters.

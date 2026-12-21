@@ -66,6 +66,10 @@ static int drm_open(const char *path) {
     close(fd); return 0;
 }
 
+static uint16_t *share_buf; static int share_want, share_ready; static uint32_t share_t;
+void device_share(int on) { share_want = on; if (on && !share_buf && W) share_buf = malloc((size_t)W * H * 2); if (!on) share_ready = 0; }
+const uint16_t *device_share_frame(int *w, int *h) { if (!share_ready || !share_buf) return NULL; share_ready = 0; *w = W; *h = H; return share_buf; }
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     const uint32_t *src = (const uint32_t *)px;
     for (int y = a->y1; y <= a->y2; y++)
@@ -76,6 +80,11 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
             else if (rotate == 270) { dx = y; dy = ph - 1 - x; }
             ((uint32_t *)(map + dy * pitch))[dx] = src[y * W + x];
         }
+    if (lv_display_flush_is_last(d) && share_want && share_buf && !share_ready && tick() - share_t >= 150) {
+        const uint32_t *s = (const uint32_t *)px; size_t n = (size_t)W * H;
+        for (size_t i = 0; i < n; i++) { uint32_t p = s[i]; share_buf[i] = ((p >> 8) & 0xF800) | ((p >> 5) & 0x07E0) | ((p >> 3) & 0x1F); }
+        share_ready = 1; share_t = tick();
+    }
     if (lv_display_flush_is_last(d)) {
         struct drm_mode_fb_dirty_cmd dc = { .fb_id = fb_id };
         ioctl(fd, DRM_IOCTL_MODE_DIRTYFB, &dc);

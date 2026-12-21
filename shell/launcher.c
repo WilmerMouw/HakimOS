@@ -17,12 +17,15 @@ int launcher_visible(void) { return 0; }
 void launcher_close_app(void) {}
 void launcher_remember_camera(cJSON *profile) { (void)profile; }
 void hud_text(char *out, int n) { if (n > 0) out[0] = 0; }
+void hud_text2(char *out, int n, int clock, int batt, int h24) { (void)clock; (void)batt; (void)h24; if (n > 0) out[0] = 0; }
+int launcher_delay_ms(void) { return 4000; }
 #else
 #include <sys/mount.h>
 #include <time.h>
 #include <unistd.h>
 
 #define CONF "/mnt/tabdata/cam.conf"
+#define LCONF "/mnt/tabdata/launcher.json"
 static lv_obj_t *root, *home, *appv, *appbody, *clock_l, *apptitle, *bat_l;
 static int SW_, SH_;
 static lv_timer_t *clock_t_;
@@ -62,14 +65,19 @@ void launcher_remember_camera(cJSON *profile) {
         }
         if (found) break;
     }
-    if (!found) return;
-    cam_conf old; conf_load(&old);
-    if (!strcmp(old.ssid, nw.ssid) && !strcmp(old.pass, nw.pass) && !strcmp(old.url, nw.url) && old.fps == nw.fps) return;
-    mount(NULL, "/mnt/tabdata", NULL, MS_REMOUNT, NULL);                       /* the data partition is read-only normally */
-    FILE *f = fopen(CONF, "w");
-    if (f) { fprintf(f, "%s\n%s\n%s\n%d\n", nw.ssid, nw.pass, nw.url, nw.fps); fclose(f); }
-    sync();
-    mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+    int cam_dirty = 0, l_dirty = 0;
+    if (found) { cam_conf old; conf_load(&old); cam_dirty = strcmp(old.ssid, nw.ssid) || strcmp(old.pass, nw.pass) || strcmp(old.url, nw.url) || old.fps != nw.fps; }
+    cJSON *lc = cJSON_GetObjectItem(profile, "launcher");
+    char *ltxt = lc ? cJSON_PrintUnformatted(lc) : strdup("{}");
+    { char old[4096] = ""; FILE *f = fopen(LCONF, "r"); if (f) { size_t n = fread(old, 1, sizeof old - 1, f); old[n] = 0; fclose(f); } l_dirty = strcmp(old, ltxt) != 0; }
+    if (cam_dirty || l_dirty) {
+        mount(NULL, "/mnt/tabdata", NULL, MS_REMOUNT, NULL);                       /* the data partition is read-only normally */
+        if (cam_dirty) { FILE *f = fopen(CONF, "w"); if (f) { fprintf(f, "%s\n%s\n%s\n%d\n", nw.ssid, nw.pass, nw.url, nw.fps); fclose(f); } }
+        if (l_dirty && strlen(ltxt) < 4000) { FILE *f = fopen(LCONF, "w"); if (f) { fputs(ltxt, f); fclose(f); } }
+        sync();
+        mount("/dev/block/mmcblk0p26", "/mnt/tabdata", "ext4", MS_REMOUNT | MS_RDONLY, NULL);
+    }
+    free(ltxt);
 }
 
 /* ---------- clock + battery ---------- */
@@ -84,11 +92,31 @@ static void battery_text(char *out, int n) {
     const char *sym = cap > 85 ? LV_SYMBOL_BATTERY_FULL : cap > 60 ? LV_SYMBOL_BATTERY_3 : cap > 35 ? LV_SYMBOL_BATTERY_2 : cap > 12 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
     snprintf(out, n, "%s%s %d%%", !strcmp(st, "Charging") ? LV_SYMBOL_CHARGE " " : "", sym, cap);
 }
-void hud_text(char *out, int n) {
-    char b[48]; battery_text(b, sizeof b); time_t now = time(NULL); char t[16] = "";
-    if (now >= 1700000000) { struct tm tmv; localtime_r(&now, &tmv); snprintf(t, sizeof t, "%02d:%02d   ", tmv.tm_hour, tmv.tm_min); }
+void hud_text2(char *out, int n, int clock, int batt, int h24) {
+    char b[48] = ""; if (batt) battery_text(b, sizeof b);
+    time_t now = time(NULL); char t[24] = "";
+    if (clock && now >= 1700000000) {
+        struct tm tmv; localtime_r(&now, &tmv);
+        if (h24) snprintf(t, sizeof t, "%02d:%02d%s", tmv.tm_hour, tmv.tm_min, b[0] ? "   " : "");
+        else snprintf(t, sizeof t, "%d:%02d %s%s", tmv.tm_hour % 12 ? tmv.tm_hour % 12 : 12, tmv.tm_min, tmv.tm_hour < 12 ? "AM" : "PM", b[0] ? "   " : "");
+    }
     snprintf(out, n, "%s%s", t, b);
 }
+void hud_text(char *out, int n) { hud_text2(out, n, 1, 1, 1); }
+
+/* ---------- launcher settings (profile.launcher, kept on the tablet) ---------- */
+static cJSON *lconf;
+static void lconf_load(void) {
+    if (lconf) { cJSON_Delete(lconf); lconf = NULL; }
+    FILE *f = fopen(LCONF, "r"); if (!f) return;
+    char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
+    lconf = cJSON_Parse(buf);
+}
+static const char *lstr(cJSON *o, const char *k, const char *def) { cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsString(v) && v->valuestring[0] ? v->valuestring : def; }
+static int lnum(cJSON *o, const char *k, int def) { cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsNumber(v) ? v->valueint : def; }
+static int lbool(cJSON *o, const char *k, int def) { cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsBool(v) ? cJSON_IsTrue(v) : def; }
+static uint32_t lcol(cJSON *o, const char *k, uint32_t def) { const char *c = lstr(o, k, ""); return c[0] == '#' && strlen(c) == 7 ? (uint32_t)strtoul(c + 1, NULL, 16) : def; }
+int launcher_delay_ms(void) { if (!lconf) lconf_load(); int s = lnum(lconf, "delaySec", 4); return (s < 2 ? 2 : s > 60 ? 60 : s) * 1000; }
 
 /* ---------- UI helpers ---------- */
 static lv_obj_t *lbl(lv_obj_t *p, const char *s, const lv_font_t *f, uint32_t col) {
@@ -113,7 +141,7 @@ static void open_app(int id) {
     if (appbody || !appv) return;
     int top = 64, w = SW_, h = SH_ - top;
     lv_obj_add_flag(home, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(appv, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text(apptitle, id == 0 ? "Lahoux" : "Bluetooth");
+    { cJSON *ap = cJSON_GetObjectItem(cJSON_GetObjectItem(lconf, "apps"), id == 0 ? "lahoux" : "bluetooth"); lv_label_set_text(apptitle, lstr(ap, "name", id == 0 ? "Lahoux" : "Bluetooth")); }
     appbody = lv_obj_create(appv); bare(appbody);
     lv_obj_set_pos(appbody, 0, top); lv_obj_set_size(appbody, w, h);
     lv_obj_set_style_bg_color(appbody, lv_color_hex(0x000000), 0); lv_obj_set_style_bg_opa(appbody, LV_OPA_COVER, 0);
@@ -125,29 +153,54 @@ static void open_app(int id) {
 }
 static void on_tile(lv_event_t *e) { open_app((int)(intptr_t)lv_event_get_user_data(e)); }
 
-static void tile(lv_obj_t *p, int x, int y, const char *symbol, const char *name, uint32_t c1, uint32_t c2, int id) {
+static void tile(lv_obj_t *p, int x, int y, int sz, int rad, const char *symbol, const char *name, uint32_t c1, uint32_t c2, int id) {
     lv_obj_t *t = lv_obj_create(p); bare(t);
-    lv_obj_set_pos(t, x, y); lv_obj_set_size(t, 150, 150);
-    lv_obj_set_style_radius(t, 38, 0);
+    lv_obj_set_pos(t, x, y); lv_obj_set_size(t, sz, sz);
+    lv_obj_set_style_radius(t, rad, 0);
     lv_obj_set_style_bg_color(t, lv_color_hex(c1), 0); lv_obj_set_style_bg_grad_color(t, lv_color_hex(c2), 0);
     lv_obj_set_style_bg_grad_dir(t, LV_GRAD_DIR_VER, 0); lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
     lv_obj_set_style_shadow_width(t, 28, 0); lv_obj_set_style_shadow_color(t, lv_color_hex(c2), 0); lv_obj_set_style_shadow_opa(t, 110, 0); lv_obj_set_style_shadow_offset_y(t, 8, 0);
     lv_obj_set_style_border_width(t, 2, 0); lv_obj_set_style_border_color(t, lv_color_hex(0xffffff), 0); lv_obj_set_style_border_opa(t, 40, 0);
-    lv_obj_set_style_transform_pivot_x(t, 75, 0); lv_obj_set_style_transform_pivot_y(t, 75, 0);
+    lv_obj_set_style_transform_pivot_x(t, sz / 2, 0); lv_obj_set_style_transform_pivot_y(t, sz / 2, 0);
     lv_obj_set_style_transform_scale(t, 236, LV_STATE_PRESSED);
     lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(t, on_tile, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_center(lbl(t, symbol, &lv_font_montserrat_48, 0xffffff));
     lv_obj_t *n = lbl(p, name, &lv_font_montserrat_20, 0xe5e7eb);
-    lv_obj_set_width(n, 150); lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0); lv_obj_set_pos(n, x, y + 162);
+    lv_obj_set_width(n, sz); lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0); lv_obj_set_pos(n, x, y + sz + 12);
 }
 
 static void clock_tick(lv_timer_t *t) {
     (void)t; time_t now = time(NULL);
     char b[48]; battery_text(b, sizeof b); if (bat_l) lv_label_set_text(bat_l, b);
-    if (now < 1700000000) { lv_label_set_text(clock_l, "HakimOS"); return; }       /* clock never set (no RTC): show the name */
+    if (!clock_l) return;
+    if (lv_obj_get_user_data(clock_l) || now < 1700000000) { lv_label_set_text(clock_l, lstr(lconf, "title", "HakimOS")); return; }       /* clock never set or hidden: show the name */       /* clock never set (no RTC): show the name */
     struct tm tmv; localtime_r(&now, &tmv); char c[16]; snprintf(c, sizeof c, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
     lv_label_set_text(clock_l, c);
+}
+
+static void build_home(void) {
+    int w = SW_, h = SH_;
+    lv_obj_clean(home); clock_l = bat_l = NULL;
+    lconf_load();
+    lv_obj_set_style_bg_color(root, lv_color_hex(lcol(lconf, "bg1", 0x131a2b)), 0);
+    lv_obj_set_style_bg_grad_color(root, lv_color_hex(lcol(lconf, "bg2", 0x04060a)), 0);
+    lv_obj_t *glow = lv_obj_create(home); bare(glow); lv_obj_set_size(glow, 40, 40); lv_obj_set_pos(glow, w / 2 - 20, h + 10);
+    lv_obj_set_style_bg_opa(glow, 0, 0); lv_obj_set_style_shadow_width(glow, 380, 0); lv_obj_set_style_shadow_spread(glow, 120, 0);
+    lv_obj_set_style_shadow_color(glow, lv_color_hex(lcol(lconf, "glow", 0x2f6bff)), 0); lv_obj_set_style_shadow_opa(glow, lbool(lconf, "showGlow", 1) ? 70 : 0, 0);
+    int show_clock = lbool(lconf, "showClock", 1);
+    clock_l = lbl(home, lstr(lconf, "title", "HakimOS"), &lv_font_montserrat_48, lcol(lconf, "textColor", 0xffffff)); lv_obj_set_pos(clock_l, 48, 36);
+    if (!show_clock) lv_obj_set_user_data(clock_l, (void *)1);
+    if (lbool(lconf, "showBattery", 1)) { bat_l = lbl(home, "", &lv_font_montserrat_28, 0xcbd5e1); lv_obj_align(bat_l, LV_ALIGN_TOP_RIGHT, -48, 44); }
+    lv_obj_t *sub = lbl(home, lstr(lconf, "subtitle", "Los van de pc"), &lv_font_montserrat_20, 0x8b93a7); lv_obj_set_pos(sub, 52, 98);
+    int sz = lnum(lconf, "tileSize", 150); if (sz < 100) sz = 100; if (sz > 220) sz = 220;
+    int rad = lnum(lconf, "tileRadius", 38); if (rad < 0) rad = 0; if (rad > sz / 2) rad = sz / 2;
+    cJSON *apps = cJSON_GetObjectItem(lconf, "apps"), *a1 = cJSON_GetObjectItem(apps, "lahoux"), *a2 = cJSON_GetObjectItem(apps, "bluetooth");
+    int x = 64;
+    if (!lbool(a1, "hide", 0)) { tile(home, x, 190, sz, rad, LV_SYMBOL_EYE_OPEN, lstr(a1, "name", "Lahoux"), lcol(a1, "c1", 0xff9d3c), lcol(a1, "c2", 0xe5311f), 0); x += sz + 40; }
+    if (!lbool(a2, "hide", 0)) tile(home, x, 190, sz, rad, LV_SYMBOL_BLUETOOTH, lstr(a2, "name", "Bluetooth"), lcol(a2, "c1", 0x4aa3ff), lcol(a2, "c2", 0x2f47e8), 1);
+    lv_obj_t *hint = lbl(home, lstr(lconf, "hint", "Sluit de tablet aan op je pc om weer als Stream Deck te werken."), &lv_font_montserrat_16, 0x6b7280);
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -28);
 }
 
 void launcher_init(int w, int h) {
@@ -160,17 +213,6 @@ void launcher_init(int w, int h) {
     lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);                     /* swallow touches: nothing below may react */
 
     home = lv_obj_create(root); bare(home); lv_obj_set_size(home, w, h);
-    lv_obj_t *glow = lv_obj_create(home); bare(glow); lv_obj_set_size(glow, 40, 40); lv_obj_set_pos(glow, w / 2 - 20, h + 10);
-    lv_obj_set_style_bg_opa(glow, 0, 0); lv_obj_set_style_shadow_width(glow, 380, 0); lv_obj_set_style_shadow_spread(glow, 120, 0);
-    lv_obj_set_style_shadow_color(glow, lv_color_hex(0x2f6bff), 0); lv_obj_set_style_shadow_opa(glow, 70, 0);
-    clock_l = lbl(home, "HakimOS", &lv_font_montserrat_48, 0xffffff); lv_obj_set_pos(clock_l, 48, 36);
-    bat_l = lbl(home, "", &lv_font_montserrat_28, 0xcbd5e1); lv_obj_align(bat_l, LV_ALIGN_TOP_RIGHT, -48, 44);
-    lv_obj_t *sub = lbl(home, "Los van de pc", &lv_font_montserrat_20, 0x8b93a7); lv_obj_set_pos(sub, 52, 98);
-    tile(home, 64, 190, LV_SYMBOL_EYE_OPEN, "Lahoux", 0xff9d3c, 0xe5311f, 0);
-    tile(home, 254, 190, LV_SYMBOL_BLUETOOTH, "Bluetooth", 0x4aa3ff, 0x2f47e8, 1);
-    lv_obj_t *hint = lbl(home, "Sluit de tablet aan op je pc om weer als Stream Deck te werken.", &lv_font_montserrat_16, 0x6b7280);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -28);
-
     appv = lv_obj_create(root); bare(appv); lv_obj_set_size(appv, w, h); lv_obj_add_flag(appv, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *bar = lv_obj_create(appv); bare(bar); lv_obj_set_size(bar, w, 64);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x0b0f19), 0); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
@@ -182,7 +224,7 @@ void launcher_init(int w, int h) {
 
     clock_t_ = lv_timer_create(clock_tick, 10000, NULL); clock_tick(NULL);
 }
-void launcher_show(void) { if (!root) return; lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(root); clock_tick(NULL); }
+void launcher_show(void) { if (!root) return; build_home(); lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(root); clock_tick(NULL); }
 void launcher_hide(void) { if (!root) return; launcher_close_app(); lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN); }
 int launcher_visible(void) { return root && !lv_obj_has_flag(root, LV_OBJ_FLAG_HIDDEN); }
 #endif

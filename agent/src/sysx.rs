@@ -34,6 +34,7 @@ pub fn values(m: &mut Map<String, Value>) {
     }
     drop(a);
     let c = CMD.lock().unwrap();
+    m.insert("share".into(), (crate::share::wanted() as u8).into());
     m.insert("cmd.seq".into(), c.0.into());
     m.insert("cmd.msg".into(), c.1.clone().into());
 }
@@ -68,9 +69,29 @@ pub fn handle(action: &str, value: Option<f64>) -> Option<Result<(), String>> {
             drop(n);
             Some(set_output(next))
         }
+        "share.open" => Some(open_share()),
         a if a.starts_with("cmd:") => Some(run_command(&a[4..], false)),
         a if a.starts_with("ps:") => Some(run_command(&a[3..], true)),
         _ => None,
+    }
+}
+
+/// Opens the tablet picture in its own app window (Edge ships with Windows) that Discord can share.
+fn open_share() -> Result<(), String> {
+    let url = format!("http://127.0.0.1:{}/tablet", std::env::var("TABDECK_STUDIO_PORT").unwrap_or("8788".into()));
+    crate::share::touch();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let r = std::process::Command::new("cmd").args(["/C", "start", "", "msedge", &format!("--app={url}"), "--window-size=1280,800"]).creation_flags(0x0800_0000).spawn();
+        if r.is_err() {
+            return crate::input::run(&url);
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        crate::input::run(&url)
     }
 }
 

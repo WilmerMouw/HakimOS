@@ -44,6 +44,9 @@ fn validate(p: &Value) -> Result<(), String> {
         }
         for w in page["widgets"].as_array().ok_or("widgets ontbreekt")? {
             n += 1;
+            if w["longAction"].as_str().is_some_and(|a| a.len() >= 600) {
+                return Err("lange-druk-actie is te lang".into());
+            }
             match w["type"].as_str() {
                 Some("button" | "slider" | "knob") => {
                     let long_ok = w["action"].as_str().is_some_and(|a| a.starts_with("cmd:") || a.starts_with("ps:"));
@@ -86,7 +89,7 @@ fn validate(p: &Value) -> Result<(), String> {
 }
 
 fn save(body: &str) -> Result<(), String> {
-    if body.len() > 50_000 {
+    if body.len() > 60_000 {
         return Err("profiel is te groot".into());
     }
     let p: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
@@ -150,6 +153,11 @@ pub fn serve() {
         } else {
             match (req.method().clone(), url.as_str()) {
                 (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("studio.html").as_bytes().to_vec()),
+                (Method::Get, "/tablet") => (200, "text/html; charset=utf-8", crate::share::PAGE.as_bytes().to_vec()),
+                (Method::Get, "/tablet/frame") => {
+                    crate::share::touch();
+                    (200, "application/octet-stream", crate::share::frame_bytes())
+                }
                 (Method::Get, "/api/profile") => match std::fs::read(crate::profile_path()) {
                     Ok(t) => (200, "application/json", t),
                     Err(e) => text(500, &e.to_string()),

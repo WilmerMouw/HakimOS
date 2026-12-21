@@ -138,6 +138,7 @@
     <label>Naam<input id="pageTitle"></label>
     <div class="row"><label>Kolommen<input id="cols" type="number" min="1" max="24"></label><label>Rijen<input id="rows" type="number" min="1" max="16"></label></div>
     <label>Open automatisch bij programma<input id="pageApp" placeholder="bijvoorbeeld code.exe"></label>
+    <div id="pageExtra" style="display:contents"></div>
     <div class="row"><button id="pageUp">Omhoog</button><button id="pageDown">Omlaag</button></div>
     <div class="row"><button id="pageExport">Exporteren</button><button id="pageImport">Importeren</button></div>
     <input id="pageImportFile" type="file" accept=".json" style="display:none">
@@ -147,6 +148,8 @@
     <div class="themes" id="themes"></div>
     <div id="themeFields" style="display:contents"></div>
   </div></details>
+  <details class="sec" data-k="ui"><summary>Tabbalk, scherm en meldingen</summary><div class="sec-body"><div id="uiFields" style="display:contents"></div></div></details>
+  <details class="sec" data-k="launcher"><summary>Beginscherm (zonder pc)</summary><div class="sec-body"><div id="launcherFields" style="display:contents"></div></div></details>
   <details class="sec" data-k="hakim"><summary>Hakim</summary><div class="sec-body"><div id="hakimBox" style="display:contents"></div></div></details>
   <details class="sec" data-k="sound"><summary>Geluid bij aanraken</summary><div class="sec-body">
     <button id="soundOn"></button>
@@ -487,7 +490,7 @@ function kindOf(a) {
   if (a === "volume.mute_toggle" || a === "mic.mute_toggle" || a === "system.lock") return a;
   if (a.startsWith("cmd:")) return "cmd";
   if (a.startsWith("ps:")) return "ps";
-  if (a === "aout.next") return "aout.next";
+  if (a === "aout.next" || a === "share.open") return a;
   if (a.startsWith("run:http")) return "web";
   if (a.startsWith("run:")) return "program";
   if (a.startsWith("keys:media_")) return "media";
@@ -510,6 +513,68 @@ function range(text, value, min, max, step, onchange) {
   i.onchange = () => edit(() => onchange(+i.value));
   return field(text, i);
 }
+// Declarative option lists: [key, label, kind, a, b, c, default]
+function optFields(target, obj, defs) {
+  for (const [key, label, kind, a, b, c, d] of defs) {
+    if (kind === "range") target.append(range(label, obj[key] ?? d, a, b, c, v => obj[key] = v));
+    else if (kind === "color") target.append(colorField(label, key, obj, a || "#ffffff"));
+    else if (kind === "bool") target.append(checkbox(label, obj[key] ?? !!a, v => obj[key] = v));
+    else if (kind === "select") target.append(field(label, select(a, obj[key] ?? b, v => edit(() => { if (v === b) delete obj[key]; else obj[key] = v; }))));
+    else if (kind === "text") {
+      const i = el("input", { value: obj[key] || "", placeholder: a || "" });
+      i.onchange = () => edit(() => { if (i.value.trim()) obj[key] = i.value.trim(); else delete obj[key]; });
+      target.append(field(label, i));
+    }
+  }
+  const x = el("button", { textContent:"Deze opties terugzetten naar standaard" });
+  x.onclick = () => edit(() => { for (const d of defs) delete obj[d[0]]; });
+  target.append(x);
+}
+const LOOKS = [["","Zoals het thema"],["console","Mengpaneel"],["soft","Zacht"],["glass","Glas"],["neon","Neon"],["flat","Vlak"]];
+function lookDefs(w) {
+  const t = theme(), btn = w.type === "button";
+  return [
+    ["look","Stijl van alleen dit onderdeel","select",LOOKS,""],
+    ["opacity","Doorzichtigheid achtergrond (%)","range",0,100,5,100],
+    ["border","Randdikte","range",0,12,1,0],
+    ["borderColor","Randkleur","color","#ffffff"],
+    ["radius","Ronde hoeken","range",0,60,2,t.radius],
+    ["glow","Gloed om het onderdeel","bool",false],
+    ["glowColor","Kleur van de gloed","color",t.accent],
+    ["color2","Tweede kleur (kleurverloop)","color","#000000"],
+    ["gradH","Verloop van links naar rechts","bool",false],
+    ["pressColor","Kleur bij indrukken","color","#ffffff"],
+    ["pressScale","Krimpen bij indrukken (%)","range",0,40,1,7],
+    ["textColor","Tekstkleur","color",t.text],
+    ["upper","Tekst in HOOFDLETTERS","bool",false],
+    ...(btn ? [["labelPos","Waar de tekst staat","select",[["","Midden"],["t","Boven"],["b","Onderaan"]],""]] : []),
+    ["iconColor","Kleur van het pictogram","color",t.text],
+    ...(btn ? [] : [["valueColor","Kleur van het getal","color",t.text],["valueSize","Grootte van het getal","select",[["","Standaard"],["s","Klein"],["m","Middel"],["l","Groot"]],""]]),
+  ];
+}
+function behaviourDefs(w) {
+  const btn = w.type === "button", slid = w.type === "slider" || w.type === "knob";
+  return [
+    ...(btn ? [
+      ["confirm","Eerst bevestigen met Ja / Nee","bool",false],
+      ["confirmText","Vraag bij het bevestigen","text","Weet je het zeker?"],
+      ["doneText","Melding op de tablet na het indrukken","text","bijvoorbeeld Gedaan"],
+      ["cooldown","Wachttijd tussen twee keer drukken (ms)","range",0,5000,100,0],
+      ["longAction","Actie bij lang indrukken","text","keys:ctrl+c, run:notepad.exe, cmd:..., ps:..., page:2"],
+    ] : []),
+    ...(slid ? [["step","Stapgrootte (0 = vrij)","range",0,50,5,0]] : []),
+    ["silent","Zonder klikgeluid","bool",false],
+    ["hidden","Verbergen op de tablet (blijft in de Studio)","bool",false],
+  ];
+}
+const LISTOPTS = [
+  ["title","Titel","text","standaardtitel"],
+  ["max","Hoeveel regels (maximaal)","range",1,20,1,20],
+  ["rowH","Hoogte van een regel","range",34,110,2,54],
+  ["textSize","Tekstgrootte","select",[["","Normaal"],["s","Klein"],["l","Groot"]],""],
+  ["rowColor","Kleur van een regel","color","#2a2f3a"],
+  ["activeColor","Kleur van de bovenste / actieve regel","color","#1d5a3a"],
+];
 function appearance(box, w) {
   const btn = w.type === "button", t = theme();
   if (!btn && SLIDES.some(s => s[1] === w.action)) {
@@ -546,6 +611,69 @@ function appearance(box, w) {
       for (const k of ["color","bg","textSize","hideLabel","hideValue","iconSize","meter"]) { if (k in w) o[k] = w[k]; else delete o[k]; }
   });
   box.append(all);
+  box.append(el("h2", { textContent:"Extra uiterlijk" }));
+  optFields(box, w, lookDefs(w));
+  box.append(el("h2", { textContent:"Gedrag" }));
+  optFields(box, w, behaviourDefs(w));
+}
+const ICON_OPTS = Object.entries(ICONS).map(([k, v]) => [k, v + "  " + (k || "geen")]);
+function renderMore() {
+  const pe = $("#pageExtra"); pe.replaceChildren();
+  const pg = cur();
+  optFields(pe, pg, [
+    ["hideTab","Tabblad niet in de tabbalk (bereik het met een knop 'page:N')","bool",false],
+    ["tabIcon","Pictogram in de tabbalk","select",ICON_OPTS,""],
+    ["tabColor","Kleur van dit tabblad in de balk","color","#18181b"],
+    ["tabTextColor","Tekstkleur in de balk","color","#ffffff"],
+    ["gap","Ruimte tussen knoppen op dit tabblad","range",0,40,2,theme().gap],
+    ["radius","Ronde hoeken op dit tabblad","range",0,48,2,theme().radius],
+    ["look","Stijl van dit tabblad","select",LOOKS,""],
+  ]);
+  const ui = profile.ui || (profile.ui = {}), ue = $("#uiFields"); ue.replaceChildren();
+  optFields(ue, ui, [
+    ["tabPos","Tabbalk staat","select",[["","Boven"],["bottom","Onderaan"]],""],
+    ["tabHeight","Hoogte van de tabbalk","range",40,110,2,64],
+    ["tabFont","Tekstgrootte in de tabbalk","select",[["","Normaal"],["s","Klein"],["l","Groot"]],""],
+    ["tabStyle","Tabknoppen","select",[["","Met achtergrond"],["flat","Plat (alleen het open tabblad kleurt)"]],""],
+    ["showClock","Klok laten zien","bool",true],
+    ["clock24","24-uursklok (uit = 12-uurs)","bool",true],
+    ["showBattery","Batterij laten zien","bool",true],
+    ["showStatus","'verbonden' laten zien","bool",true],
+    ["statusSize","Grootte van klok en status","select",[["","Normaal"],["s","Klein"]],""],
+    ["startPage","Tabblad bij het opstarten (nummer)","range",1,16,1,1],
+    ["idleReturnMin","Terug naar dat tabblad na (minuten stil, 0 = nooit)","range",0,60,1,0],
+    ["dimAfterSec","Scherm dimmen na (seconden stil, 0 = nooit)","range",0,600,10,0],
+    ["dimLevel","Helderheid als het gedimd is (%)","range",1,100,1,20],
+    ["toastSec","Meldingen blijven staan (seconden)","range",2,30,1,6],
+    ["toastPos","Meldingen staan","select",[["","Onderaan"],["top","Bovenaan"]],""],
+  ]);
+  const lc = profile.launcher || (profile.launcher = {}), le = $("#launcherFields"); le.replaceChildren();
+  lc.apps = lc.apps || {}; lc.apps.lahoux = lc.apps.lahoux || {}; lc.apps.bluetooth = lc.apps.bluetooth || {};
+  le.append(el("div", { className:"hint", textContent:"Het beginscherm verschijnt als de tablet los is van de pc. De instellingen worden op de tablet bewaard zodra hij verbonden is." }));
+  optFields(le, lc, [
+    ["delaySec","Hoe snel na het ontkoppelen (seconden)","range",2,60,1,4],
+    ["title","Titel","text","HakimOS"],
+    ["subtitle","Ondertitel","text","Los van de pc"],
+    ["hint","Tekst onderaan","text","Sluit de tablet aan op je pc..."],
+    ["bg1","Achtergrond boven","color","#131a2b"],
+    ["bg2","Achtergrond onder","color","#04060a"],
+    ["textColor","Kleur van de titel","color","#ffffff"],
+    ["showGlow","Gloed onderaan","bool",true],
+    ["glow","Kleur van de gloed","color","#2f6bff"],
+    ["showClock","Klok in plaats van titel (als de tijd bekend is)","bool",true],
+    ["showBattery","Batterij laten zien","bool",true],
+    ["tileSize","Grootte van de app-tegels","range",100,220,5,150],
+    ["tileRadius","Ronde hoeken van de tegels","range",0,110,2,38],
+  ]);
+  for (const [id, name] of [["lahoux","Lahoux"],["bluetooth","Bluetooth"]]) {
+    le.append(el("div", { className:"hint", textContent:"App: " + name }));
+    optFields(le, lc.apps[id], [
+      ["name","Naam","text",name],
+      ["c1","Kleur boven","color","#ff9d3c"],
+      ["c2","Kleur onder","color","#e5311f"],
+      ["hide","Niet laten zien","bool",false],
+    ]);
+  }
 }
 function renderTheme() {
   const t = themeG();
@@ -636,7 +764,7 @@ function settingsFields(m, box) {
     }
   });
 }
-function renderInspector() { document.body.classList.toggle("insp-open", !!sel); renderInspector0(); fold($("#inspector"), ["Pictogram", "Uiterlijk", "Geluidsniveau"]); }
+function renderInspector() { document.body.classList.toggle("insp-open", !!sel); renderInspector0(); fold($("#inspector"), ["Pictogram", "Uiterlijk", "Geluidsniveau", "Extra uiterlijk", "Gedrag"]); }
 function renderInspector0() {
   const box = $("#inspector"); box.replaceChildren();
   const w = sel;
@@ -655,8 +783,10 @@ function renderInspector0() {
     box.append(field("Welke monitor van je pc", mon), range("Beelden per seconde", w.fps || 15, 5, 30, 1, v => w.fps = v));
     box.append(el("div", { className:"hint", textContent:"Het beeld wordt alleen verstuurd zolang dit tabblad open staat. Maak het widget niet groter dan nodig: groter = trager." }));
   } else if (w.type === "clipboard") {
+    optFields(box, w, LISTOPTS);
     box.append(el("div", { className:"hint", textContent:"Toont de laatste 20 dingen die je op de pc kopieerde (alleen tekst, alleen zolang de agent draait, niet opgeslagen). Tik op een regel om hem weer te kopiëren. Wachtwoordmanagers die hun kopie als geheim markeren worden overgeslagen." }));
   } else if (w.type === "audioout") {
+    optFields(box, w, [...LISTOPTS.filter(o => o[0] !== "max"), ["hide","Apparaten verbergen (delen van de naam, gescheiden met ;)","text","Oculus; NVIDIA"]]);
     box.append(el("div", { className:"hint", textContent:"Kies met één tik waar het geluid van je pc uit komt: koptelefoon, luidsprekers, monitor... Je ziet alleen apparaten die Windows als aparte uitgang kent." }));
   } else if (w.type === "bluetooth") {
     box.append(el("div", { className:"hint", textContent:"Koppel Bluetooth-oortjes op de tablet zelf: Zoeken, dan tik je op je oortjes. Het pc-geluid gaat dan via de tablet naar de oortjes." }));
@@ -686,7 +816,7 @@ function renderInspector0() {
     const kind = kindOf(w.action);
     const defaults = { web:"run:https://", program:"run:notepad.exe", cmd:"cmd:ipconfig /flushdns", ps:"ps:Get-Date", media:"keys:media_play", keys:"keys:ctrl+c" };
     box.append(field("Wat doet hij", select([
-      ["web","Website openen"],["program","Programma openen"],["cmd","Commando uitvoeren (cmd)"],["ps","Commando uitvoeren (PowerShell)"],["aout.next","Geluid wisselen (box / koptelefoon)"],["keys","Sneltoets"],["media","Muziek bedienen"],
+      ["web","Website openen"],["program","Programma openen"],["cmd","Commando uitvoeren (cmd)"],["ps","Commando uitvoeren (PowerShell)"],["aout.next","Geluid wisselen (box / koptelefoon)"],["share.open","Tabletscherm delen in Discord"],["keys","Sneltoets"],["media","Muziek bedienen"],
       ["volume.mute_toggle","Geluid aan / uit"],["mic.mute_toggle","Microfoon aan / uit"],["system.lock","Pc vergrendelen"],
     ], kind, v => edit(() => setAction(w, defaults[v] || v)))));
     if (kind === "cmd" || kind === "ps") {
@@ -695,6 +825,8 @@ function renderInspector0() {
       i.onchange = () => edit(() => w.action = (kind === "cmd" ? "cmd:" : "ps:") + i.value.trim().replace(/\r?\n/g, kind === "cmd" ? " & " : "; "));
       box.append(field(kind === "cmd" ? "Commando (zoals in cmd.exe)" : "Commando (zoals in PowerShell)", i));
       box.append(el("div", { className:"hint", textContent:"Draait onzichtbaar op je pc. Na afloop laat de tablet kort zien hoe het ging (Klaar of Fout, met de laatste regel uitvoer). Duurt het langer dan 25 seconden, dan wordt het gestopt. Alleen commando's die je zelf vertrouwt." }));
+    } else if (kind === "share.open") {
+      box.append(el("div", { className:"hint", textContent:"Opent een venster 'HakimOS tablet' op je pc met wat er op de tablet te zien is. Deel dat venster in Discord: Scherm delen, tabblad Vensters. Het beeld loopt maar zolang dat venster open staat (ongeveer 6 beelden per seconde)." }));
     } else if (kind === "aout.next") {
       box.append(el("div", { className:"hint", textContent:"Wisselt het geluid van je pc naar het volgende apparaat (bijvoorbeeld koptelefoon, luidsprekers of monitor). Voor een lijst om uit te kiezen: voeg de widget Geluidsuitgang toe." }));
     } else if (kind === "web" || kind === "program") {
@@ -793,7 +925,7 @@ $("#storeAll").onclick = async () => {
 };
 $("#storeReload").onclick = loadStore;
 function render() {
-  renderTheme(); renderHakim();
+  renderTheme(); renderMore(); renderHakim();
   const snd = sounds();
   $("#soundOn").textContent = snd.enabled ? "Aan" : "Uit";
   $("#soundOn").classList.toggle("on", snd.enabled);
