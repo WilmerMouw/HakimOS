@@ -179,7 +179,7 @@ mod win {
                     return None;
                 }
                 let mut ci = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
-                if GetCursorInfo(&mut ci).is_ok() && ci.flags.0 & 1 != 0 {
+                if std::env::var("TABDECK_MIRROR_NOCURSOR").is_err() && GetCursorInfo(&mut ci).is_ok() && ci.flags.0 & 1 != 0 {
                     let (cx, cy) = (fx + (ci.ptScreenPos.x - r.left) * fw / sw, fy + (ci.ptScreenPos.y - r.top) * fh / sh);
                     let _ = DrawIconEx(self.mem, cx, cy, HICON(ci.hCursor.0), 0, 0, 0, None, DI_NORMAL);
                 }

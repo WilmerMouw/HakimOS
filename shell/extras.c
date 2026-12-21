@@ -49,7 +49,8 @@ static uint32_t tick_ms(void) { return lv_tick_get(); }
 #define MAXCL 6
 enum { K_CLEAR, K_CLOUD, K_FOG, K_RAIN, K_SNOW, K_STORM };
 typedef struct {
-    lv_obj_t *card, *p[NP], *city, *temp, *cond, *fc, *flash, *bolt;
+    lv_obj_t *card, *p[NP], *ic[10], *ibolt, *city, *temp, *cond, *fc, *flash, *bolt;
+    int icx, icy, icS;
     int x[NP], y[NP], v[NP], s[NP];
     int kind, day, w, h;
     int ncl, cbase, cw[MAXCL], chh[MAXCL], cy[MAXCL], cspd[MAXCL], cph[MAXCL];   /* drifting clouds: 4 round parts each */
@@ -97,6 +98,44 @@ static void wx_cloud_move(weather_t *x, int c, uint32_t now) {
     lv_obj_set_size(q[3], ch * 115 / 100, ch * 115 / 100);  lv_obj_set_style_radius(q[3], ch, 0);       lv_obj_set_pos(q[3], ax + cw * 26 / 100, ay - ch * 14 / 100);
 }
 
+/* The weather icon under the temperature, like the Stream Deck key: sun, moon, cloud, rain, storm, snow, fog. */
+static void wx_cloud4(lv_obj_t **q, int ax, int ay, int cw, int ch, uint32_t col) {
+    int pos[4][4] = { { 0, 45, cw, ch * 55 / 100 }, { cw * 12 / 100, 18, ch * 80 / 100, ch * 80 / 100 }, { cw * 48 / 100, 6, ch, ch }, { cw * 26 / 100, -14, ch * 115 / 100, ch * 115 / 100 } };
+    for (int j = 0; j < 4; j++) wx_part(q[j], ax + pos[j][0], ay + (j ? ch * pos[j][1] / 100 : ch * pos[j][1] / 100), pos[j][2], pos[j][3], ch, col, 255);
+}
+static void wx_icon(weather_t *x) {
+    int S = x->icS, cx = x->icx, cy = x->icy, d = x->day;
+    for (int i = 0; i < 10; i++) lv_obj_add_flag(x->ic[i], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(x->ibolt, LV_OBJ_FLAG_HIDDEN);
+    switch (x->kind) {
+    case K_CLEAR:
+        if (d) {
+            wx_part(x->ic[0], cx - S * 4 / 10, cy - S * 4 / 10, S * 8 / 10, S * 8 / 10, S, 0xffd93b, 255);
+            for (int k = 0; k < 8; k++) wx_part(x->ic[1 + k], cx, cy, S / 7 + 2, S / 7 + 2, S, 0xfff3b0, 255);
+        } else {
+            wx_part(x->ic[0], cx - S * 4 / 10, cy - S * 4 / 10, S * 8 / 10, S * 8 / 10, S, 0xeef2f8, 255);
+            wx_part(x->ic[1], cx - S * 12 / 100, cy - S * 18 / 100, S * 20 / 100, S * 20 / 100, S, 0xcfd7e6, 255);
+            wx_part(x->ic[2], cx + S * 8 / 100, cy + S * 8 / 100, S * 14 / 100, S * 14 / 100, S, 0xd9e0ec, 255);
+        }
+        break;
+    case K_CLOUD:
+        wx_cloud4(&x->ic[0], cx - S * 5 / 10, cy - S * 55 / 100, S * 11 / 10, S * 6 / 10, d ? 0x9fb3cf : 0x55627a);
+        wx_cloud4(&x->ic[4], cx - S * 9 / 10, cy - S * 30 / 100, S * 17 / 10, S * 8 / 10, d ? 0xf4f8ff : 0xaab6ca);
+        break;
+    case K_RAIN: case K_STORM: case K_SNOW:
+        wx_cloud4(&x->ic[0], cx - S * 85 / 100, cy - S * 65 / 100, S * 17 / 10, S * 8 / 10, x->kind == K_SNOW ? (d ? 0xe9f0fa : 0xaab6ca) : (d ? 0xa9b8cc : 0x66738a));
+        if (x->kind == K_STORM) { lv_obj_remove_flag(x->ibolt, LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(x->ibolt, cx - 8, cy - S * 5 / 100); }
+        else for (int k = 0; k < 3; k++) {
+            if (x->kind == K_SNOW) wx_part(x->ic[4 + k], cx, cy, S / 6 + 2, S / 6 + 2, S, 0xffffff, 255);
+            else wx_part(x->ic[4 + k], cx, cy, 3, S * 22 / 100 + 4, 1, 0x7fb6ff, 255);
+        }
+        break;
+    case K_FOG:
+        for (int k = 0; k < 3; k++) wx_part(x->ic[k], cx - S * (9 - k * 2) / 10, cy - S * 3 / 10 + k * S * 3 / 10, S * (18 - k * 4) / 10, S / 8 + 2, S, 0xe5e9ef, 230);
+        break;
+    }
+}
+
 static void wx_style(weather_t *x) {
     int w = x->w, h = x->h, d = x->day;
     uint32_t top, bot;
@@ -116,9 +155,10 @@ static void wx_style(weather_t *x) {
         x->x[i] = rnd(w); x->y[i] = rnd(h); x->v[i] = 1; x->s[i] = rnd(1000);
     }
     lv_obj_add_flag(x->bolt, LV_OBJ_FLAG_HIDDEN);
+    wx_icon(x);
     x->ncl = 0; x->cbase = 0; x->shoot_at = tick_ms() + 3000 + rnd(5000);
     for (int i = 0; i < 4; i++) x->rt[i] = 0;
-    uint32_t light = d ? 0xe8f0fb : 0x56627a, mid = d ? 0xc3d3e8 : 0x3d485f, dark = d ? 0x6b7a93 : 0x2c3547;
+    uint32_t light = d ? 0xa9bcd8 : 0x3b4659, mid = d ? 0x91a7c7 : 0x2f394d, dark = d ? 0x5d6c85 : 0x2c3547;
     switch (x->kind) {
     case K_CLEAR:
         if (d) {                                       /* sun: pulsing glow, bright core, ring of sparkles */
@@ -129,8 +169,8 @@ static void wx_style(weather_t *x) {
             wx_part(x->p[2], x->sx - r * 8 / 10, x->sy - r * 8 / 10, r * 16 / 10, r * 16 / 10, r * 2, 0xffd93b, 255);
             for (int k = 0; k < 12; k++) wx_part(x->p[3 + k], 0, 0, r / 4 + 2, r / 4 + 2, r, 0xfff6c4, 220);
             x->cbase = 16;
-            wx_cloud_add(x, w / 3, h / 9, h * 62 / 100, 5, 0xf4f8ff);
-            wx_cloud_add(x, w / 4, h / 11, h * 40 / 100, 3, 0xdce8f8);
+            wx_cloud_add(x, w / 3, h / 9, h * 62 / 100, 5, 0xc9d8ee);
+            wx_cloud_add(x, w / 4, h / 11, h * 40 / 100, 3, 0xb4c8e6);
         } else {                                       /* night: crescent moon, twinkling stars, a shooting star now and then */
             int dm = h / 4; x->sx = w * 78 / 100; x->sy = h * 22 / 100; x->sr = dm;
             wx_part(x->p[0], x->sx - dm * 8 / 10, x->sy - dm * 8 / 10, dm * 16 / 10, dm * 16 / 10, dm, 0x8aa0d8, 30);
@@ -143,9 +183,9 @@ static void wx_style(weather_t *x) {
         }
         break;
     case K_CLOUD:
-        wx_cloud_add(x, w * 45 / 100, h / 5, h * 6 / 100, 9, d ? 0xf1f6fd : light);
+        wx_cloud_add(x, w * 45 / 100, h / 5, h * 6 / 100, 9, light);
         wx_cloud_add(x, w * 38 / 100, h / 6, h * 30 / 100, 6, mid);
-        wx_cloud_add(x, w * 50 / 100, h / 5, h * 52 / 100, 4, d ? 0xdbe6f4 : light);
+        wx_cloud_add(x, w * 50 / 100, h / 5, h * 52 / 100, 4, light);
         wx_cloud_add(x, w * 30 / 100, h / 7, h * 70 / 100, 8, mid);
         break;
     case K_FOG:
@@ -181,8 +221,9 @@ void extras_weather(lv_obj_t *card, int w, int h, const char *prefix) {
     for (int i = 0; i < NP; i++) { x->p[i] = shape(card, 4, 4, 2, 0xffffff, 255); lv_obj_remove_flag(x->p[i], LV_OBJ_FLAG_CLICKABLE); }
     x->flash = shape(card, w, h, 0, 0xffffff, 255);
     lv_obj_set_style_opa(x->flash, 0, 0);
-    { int pw = w * 42 / 100 > 360 ? 360 : w * 42 / 100;          /* soft dark panel so the text stays readable over bright clouds */
-      lv_obj_t *pn = shape(card, pw, h, 0, 0x000000, 30); lv_obj_remove_flag(pn, LV_OBJ_FLAG_CLICKABLE); }
+    for (int i = 0; i < 10; i++) { x->ic[i] = shape(card, 4, 4, 2, 0xffffff, 255); lv_obj_remove_flag(x->ic[i], LV_OBJ_FLAG_CLICKABLE); }
+    x->ibolt = label(card, LV_SYMBOL_CHARGE, &lv_font_montserrat_28, 0xfde047);
+    x->icS = (w < h ? w : h) * 15 / 100; x->icx = w / 2; x->icy = h * 70 / 100;
     x->bolt = label(card, LV_SYMBOL_CHARGE, &lv_font_montserrat_48, 0xfde047);
     lv_obj_set_pos(x->bolt, w * 70 / 100, h * 30 / 100);
     lv_obj_add_flag(x->bolt, LV_OBJ_FLAG_HIDDEN);
@@ -191,12 +232,19 @@ void extras_weather(lv_obj_t *card, int w, int h, const char *prefix) {
     x->temp = label(card, "--", big, 0xffffff);
     x->cond = label(card, "Weer laden...", &lv_font_montserrat_20, 0xffffff);
     x->fc = label(card, "", &lv_font_montserrat_16, 0xffffff);
-    lv_obj_align(x->city, LV_ALIGN_TOP_LEFT, 16, 12);
-    lv_obj_align(x->temp, LV_ALIGN_LEFT_MID, 16, -h / 12);
-    lv_obj_align(x->cond, LV_ALIGN_LEFT_MID, 16, h / 8 + (h >= 200 ? 14 : 0));
+    lv_obj_set_style_text_align(x->city, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(x->temp, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(x->cond, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(x->city, w - 16); lv_obj_set_width(x->temp, w - 16); lv_obj_set_width(x->cond, w - 16);
+    lv_label_set_long_mode(x->city, LV_LABEL_LONG_DOT);
+    lv_obj_align(x->city, LV_ALIGN_TOP_MID, 0, h >= 200 ? 14 : 6);
+    lv_obj_align(x->temp, LV_ALIGN_CENTER, 0, -h / 7);
+    if (h >= 300) lv_obj_align(x->cond, LV_ALIGN_TOP_MID, 0, h * 70 / 100 + (w < h ? w : h) * 15 / 100 + 18); else lv_obj_add_flag(x->cond, LV_OBJ_FLAG_HIDDEN);
+    if (h < 260) lv_obj_add_flag(x->fc, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_align(x->fc, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(x->fc, w - 24);
     lv_label_set_long_mode(x->fc, LV_LABEL_LONG_DOT);
-    lv_obj_align(x->fc, LV_ALIGN_BOTTOM_LEFT, 16, -12);
+    lv_obj_align(x->fc, LV_ALIGN_BOTTOM_MID, 0, -10);
     wx_style(x);
 }
 
@@ -231,7 +279,9 @@ void extras_values(cJSON *values) {
     for (int n = 0; n < nWX; n++) {
         weather_t *x = WX[n];
         lv_label_set_text(x->city, vstr(values, x->prefix, "city", ""));
-        lv_label_set_text(x->temp, vstr(values, x->prefix, "temp", "--"));
+        { const char *tv = vstr(values, x->prefix, "temp", "--"); char tb[24]; double tn;
+          if (sscanf(tv, "%lf", &tn) == 1) snprintf(tb, sizeof tb, "%d\xC2\xB0", (int)(tn < 0 ? tn - 0.5 : tn + 0.5)); else snprintf(tb, sizeof tb, "%s", tv);
+          lv_label_set_text(x->temp, tb); }
         lv_label_set_text(x->cond, vstr(values, x->prefix, "cond", "Weer laden..."));
         { char fc[200]; int wind = vnum(values, x->prefix, "wind", -1);
           if (wind >= 0) snprintf(fc, sizeof fc, "Wind %d km/u   %s", wind, vstr(values, x->prefix, "forecast", "")); else snprintf(fc, sizeof fc, "%s", vstr(values, x->prefix, "forecast", ""));
@@ -249,6 +299,21 @@ static void wx_tick(weather_t *x) {
     x->last = now;
     int w = x->w, h = x->h;
     for (int c = 0; c < x->ncl; c++) wx_cloud_move(x, c, now);
+    {   /* icon animation */
+        int S = x->icS, cx = x->icx, cy = x->icy;
+        if (x->kind == K_CLEAR && x->day) {
+            for (int k = 0; k < 8; k++) {
+                int a = (int)(now / 40 + k * 45) % 360, rr = S * 62 / 100 + (lv_trigo_sin((int)(now / 7 + k * 60) % 360) * S / 14 >> 15);
+                lv_obj_set_pos(x->ic[1 + k], cx + (lv_trigo_cos(a) * rr >> 15) - (S / 14 + 1), cy + (lv_trigo_sin(a) * rr >> 15) - (S / 14 + 1));
+            }
+        } else if (x->kind == K_RAIN) {
+            for (int k = 0; k < 3; k++) { int len = S * 5 / 10; lv_obj_set_pos(x->ic[4 + k], cx - S * 5 / 10 + k * S * 5 / 10, cy + S * 25 / 100 + (int)((now / 6 + k * 90) % (uint32_t)len)); }
+        } else if (x->kind == K_SNOW) {
+            for (int k = 0; k < 3; k++) { int len = S * 6 / 10; lv_obj_set_pos(x->ic[4 + k], cx - S * 5 / 10 + k * S * 5 / 10 + (lv_trigo_sin((int)(now / 9 + k * 120) % 360) * S / 12 >> 15), cy + S * 20 / 100 + (int)((now / 14 + k * 140) % (uint32_t)len)); }
+        } else if (x->kind == K_STORM) {
+            lv_obj_set_style_opa(x->ibolt, 150 + (lv_trigo_sin((int)(now / 4) % 360) + 32768) * 105 / 65536, 0);
+        }
+    }
     switch (x->kind) {
     case K_CLEAR:
         if (x->day) {
@@ -620,7 +685,7 @@ typedef struct {
     uint8_t *part; int pmode, prow, pn; size_t plen, phave;   /* partial frames: only the rows that changed */
     int port, tl, tn; char req[720], txt[200];   /* camera: other port, own request line, status text from the daemon */
 } mirror_t;
-static mirror_t *MR[2];
+static mirror_t *MR[8];
 static int nMR;
 
 static void mr_close(mirror_t *m) {
@@ -689,9 +754,11 @@ static void mr_tick(mirror_t *m) {
                 if (m->phave == m->plen) {
                     memcpy(m->buf[m->show] + (size_t)m->prow * m->w * 2, m->part, m->plen);
                     lv_image_cache_drop(&m->dsc);
-                    lv_area_t a = { 0, m->prow, m->w - 1, m->prow + m->pn - 1 };
+                    lv_area_t o; lv_obj_get_coords(m->img, &o);               /* invalidate wants screen coordinates */
+                    lv_area_t a = { o.x1, o.y1 + m->prow, o.x2, o.y1 + m->prow + m->pn - 1 };
                     lv_obj_invalidate_area(m->img, &a);
                     m->pmode = 0; m->hdrn = 0; m->frames++;
+                    { uint32_t dt = tick_ms() - m->t0; if (dt > 1500) { if (!m->quiet && !m->port) { unsigned f = (unsigned)(m->frames * 1000 / dt); if (f) lv_label_set_text_fmt(m->info, "%u fps", f); else lv_label_set_text(m->info, "stilstaand beeld"); } m->t0 = tick_ms(); m->frames = 0; } }
                 }
                 continue;
             }
@@ -707,7 +774,7 @@ static void mr_tick(mirror_t *m) {
                     lv_obj_invalidate(m->img);
                     uint32_t dt = tick_ms() - m->t0;
                     if (m->port && m->frames == 1 && m->info) lv_label_set_text(m->info, "");
-                    if (dt > 1500) { if (!m->quiet && !m->port) lv_label_set_text_fmt(m->info, "%u fps", (unsigned)(m->frames * 1000 / dt)); m->t0 = tick_ms(); m->frames = 0; }
+                    if (dt > 1500) { if (!m->quiet && !m->port) { unsigned f = (unsigned)(m->frames * 1000 / dt); if (f) lv_label_set_text_fmt(m->info, "%u fps", f); else lv_label_set_text(m->info, "stilstaand beeld"); } m->t0 = tick_ms(); m->frames = 0; }
                 }
                 continue;
             }
@@ -727,7 +794,7 @@ int extras_mirror_rect(lv_obj_t *card, int *x, int *y, int *w, int *h) {
 }
 
 static mirror_t *mirror_make(lv_obj_t *card, int x0, int y0, int w, int h, int monitor, int fps, int quiet) {
-    if (nMR >= 2 || w < 64 || h < 64) return NULL;
+    if (nMR >= 8 || w < 64 || h < 64) return NULL;
     mirror_t *m = calloc(1, sizeof *m);
     MR[nMR++] = m;
     m->card = card; m->fd = -1; m->w = w; m->h = h; m->x0 = x0; m->y0 = y0; m->quiet = quiet; m->mon = monitor < 1 ? 1 : monitor; m->fps = fps < 1 ? 15 : fps > 60 ? 60 : fps;

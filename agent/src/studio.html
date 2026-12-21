@@ -458,6 +458,23 @@ function renderScreen() {
     const box = el("div", { className: "w" + (w.type === "button" ? " pad" : "") + (w === sel ? " sel" : "") }, inner, el("span", { className:"handle" }));
     const place = () => Object.assign(box.style, { left:100*w.x/g.cols+"%", top:100*w.y/g.rows+"%", width:100*w.w/g.cols+"%", height:100*w.h/g.rows+"%" });
     place();
+    if (w.mute) {   // the slider's own mute button: drag it inside the slider
+      const m = w.mute, mb = el("span", { className:"mutebtn", textContent:"🔇" });
+      Object.assign(mb.style, { position:"absolute", left:m.x+"%", top:m.y+"%", width:m.w+"%", height:m.h+"%", background:m.color || "#2a2d36", borderRadius:"6px", display:"flex", alignItems:"center", justifyContent:"center", fontSize:Math.max(8, 14 * k) + "px", cursor:"move", zIndex:3 });
+      mb.onpointerdown = e => {
+        e.stopPropagation();
+        const r = box.getBoundingClientRect(), o = { x:m.x, y:m.y }, before = JSON.stringify(profile);
+        sel = w; renderInspector();
+        mb.setPointerCapture(e.pointerId);
+        mb.onpointermove = ev => {
+          m.x = Math.max(0, Math.min(100 - m.w, Math.round(o.x + (ev.clientX - e.clientX) / r.width * 100)));
+          m.y = Math.max(0, Math.min(100 - m.h, Math.round(o.y + (ev.clientY - e.clientY) / r.height * 100)));
+          mb.style.left = m.x + "%"; mb.style.top = m.y + "%";
+        };
+        mb.onpointerup = () => { mb.onpointermove = mb.onpointerup = null; if (JSON.stringify(profile) !== before) { history.push(before); changed(); renderInspector(); } };
+      };
+      box.append(mb);
+    }
     box.onpointerdown = e => {
       e.stopPropagation();
       const resize = e.target.classList.contains("handle"), r = s.getBoundingClientRect();
@@ -580,7 +597,13 @@ function appearance(box, w) {
   if (!btn && SLIDES.some(s => s[1] === w.action)) {
     box.append(el("h2", { textContent:"Geluidsniveau" }));
     box.append(checkbox("Balkje met hoe hard het geluid is", w.meter, v => w.meter = v));
-    box.append(checkbox("Eigen mute-knop op deze slider (zet hem helemaal op 0 en weer terug)", w.muteBtn, v => w.muteBtn = v));
+    box.append(checkbox("Mute-knop in deze slider (zet hem op 0 en weer terug)", !!w.mute, v => { if (v) w.mute = { x:76, y:2, w:22, h:10 }; else delete w.mute; delete w.muteBtn; }));
+    if (w.mute) {
+      box.append(el("div", { className:"hint", textContent:"Sleep het knopje in de slider hierboven om het te verplaatsen. Grootte en kleur stel je hier in (alles in procenten van de slider)." }));
+      box.append(range("Plek van links (%)", w.mute.x, 0, 95, 1, v => w.mute.x = v), range("Plek van boven (%)", w.mute.y, 0, 95, 1, v => w.mute.y = v));
+      box.append(range("Breedte (%)", w.mute.w, 5, 100, 1, v => w.mute.w = v), range("Hoogte (%)", w.mute.h, 3, 100, 1, v => w.mute.h = v));
+      box.append(colorField("Kleur van de mute-knop", "color", w.mute, "#2a2d36"));
+    }
     if (/^app/.test(w.action) || /^app/.test(w.state || "")) box.append(checkbox("Slider onzichtbaar maken als er geen programma op zit", w.hideEmpty, v => w.hideEmpty = v));
     if (w.action === "mic.set") box.append(el("div", { className:"hint", textContent:"Het mic-balkje beweegt alleen als een programma je microfoon gebruikt, bijvoorbeeld Discord in een call." }));
   }
@@ -610,7 +633,7 @@ function appearance(box, w) {
   const all = el("button", { textContent:"Dit uiterlijk voor alles van dit soort op dit tabblad" });
   all.onclick = () => edit(() => {
     for (const o of cur().widgets) if (o !== w && o.type === w.type)
-      for (const k of ["color","bg","textSize","hideLabel","hideValue","iconSize","meter","muteBtn","hideEmpty"]) { if (k in w) o[k] = w[k]; else delete o[k]; }
+      for (const k of ["color","bg","textSize","hideLabel","hideValue","iconSize","meter","mute","hideEmpty"]) { if (k in w) o[k] = w[k]; else delete o[k]; }
   });
   box.append(all);
   box.append(el("h2", { textContent:"Extra uiterlijk" }));
