@@ -23,6 +23,7 @@ static int len;
 
 static void drop(void) { if (fd != INVALID_SOCKET) CLOSE(fd); fd = INVALID_SOCKET; len = 0; }
 int ws_connected(void) { return fd != INVALID_SOCKET; }
+void ws_close(void) { drop(); }
 
 int ws_connect(const char *host, int port) {
 #ifdef _WIN32

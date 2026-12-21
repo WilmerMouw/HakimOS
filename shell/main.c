@@ -962,13 +962,34 @@ static void send_hello(void) {
     ws_send(msg);
 }
 
+/* Is the PC really there? The socket alone lies: unplugging the cable can leave it looking open for a long time,
+ * so the tablet's own USB power input has to say there is a cable too. */
+static int usb_online(void) {
+#ifdef __linux__
+    static uint32_t last; static int on = 1;
+    if (last == 0 || lv_tick_elaps(last) > 400) {
+        last = lv_tick_get() | 1;
+        FILE *f = fopen("/sys/class/udc/20200000.usb/state", "r");      /* "configured" while a PC talks USB to us */
+        if (f) { char st[32] = ""; if (fscanf(f, "%31s", st) == 1) on = !strcmp(st, "configured"); fclose(f); }
+        else if ((f = fopen("/sys/class/power_supply/smb347-usb/online", "r"))) { int v = 1; if (fscanf(f, "%d", &v) == 1) on = v != 0; fclose(f); }
+    }
+    return on;
+#else
+    return 1;
+#endif
+}
+static int pc_up(void) {
+    if (ws_connected() && !usb_online()) ws_close();
+    return ws_connected();
+}
+
 static void pump(int ms) {
     uint32_t t0 = lv_tick_get();
     static uint32_t last_try;
     static int shown = -1;
     static char msg[65536];
     do {
-        if (!ws_connected() && (last_try == 0 || lv_tick_elaps(last_try) > 1000)) {
+        if (!pc_up() && usb_online() && (last_try == 0 || lv_tick_elaps(last_try) > 1000)) {
             last_try = lv_tick_get();
             int port = 8787;
 #ifdef __linux__
@@ -1011,14 +1032,14 @@ static void pump(int ms) {
         }
         {   /* cable out for a few seconds: Android-like home screen; PC back: Stream Deck again */
             static uint32_t down_since;
-            if (ws_connected()) { down_since = 0; if (launcher_visible()) launcher_hide(); }
+            if (pc_up()) { down_since = 0; if (launcher_visible()) launcher_hide(); }
             else {
                 if (!down_since) down_since = lv_tick_get() | 1;
                 if (!launcher_visible() && lv_tick_elaps(down_since) > 4000) { teardown_ui(); launcher_show(); }
             }
         }
-        if (shown != ws_connected() && (status || ws_connected() || shown == -1)) {
-            shown = ws_connected();
+        if (shown != pc_up() && (status || ws_connected() || shown == -1)) {
+            shown = pc_up();
             if (shown) { send_hello(); if (nP) show_page(page); }
             if (status) lv_label_set_text(status, shown ? "verbonden" : "geen verbinding");
         }
