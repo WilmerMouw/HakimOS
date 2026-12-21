@@ -38,8 +38,6 @@ typedef struct {
     int max;
     int step;
     int confirm, cooldown, silent, snap, hide_empty, muted, mute_prev;
-    uint32_t mute_col;
-    lv_obj_t *mbtn;
     uint32_t last_fire;
     char done[64], confirm_text[64], long_action[160];
 } widget_t;
@@ -121,11 +119,34 @@ static void add_image(const char *id, const char *b64) {
 }
 
 static void show_page(int p);
-static void on_mute(lv_event_t *e);
 static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *f, uint32_t color);
 static void plain(lv_obj_t *o, int radius);
+static void do_action(widget_t *w, const char *action);
+/* A button with action "slider.mute:<state>" mutes (0) or restores the slider that shows that state. */
+static void mute_paint(const char *state) {
+    for (int i = 0; i < nW; i++) {
+        widget_t *b = &W[i];
+        if (strcmp(b->type, "button") || strncmp(b->action, "slider.mute:", 12) || strcmp(b->action + 12, state)) continue;
+        int m = 0;
+        for (int k = 0; k < nW; k++) if (!strcmp(W[k].type, "slider") && !strcmp(W[k].state, state)) m = W[k].muted;
+        lv_obj_set_style_bg_color(b->card, lv_color_hex(m ? COL_ALERT : b->bg), 0);
+    }
+}
+static void slider_mute(const char *state, widget_t *btn) {
+    (void)btn;
+    for (int i = 0; i < nW; i++) {
+        widget_t *s = &W[i];
+        if (strcmp(s->type, "slider") || strcmp(s->state, state) || lv_obj_has_state(s->obj, LV_STATE_DISABLED)) continue;
+        if (!s->muted) { int v = lv_slider_get_value(s->obj); s->mute_prev = v > 0 ? v : 50; lv_slider_set_value(s->obj, 0, LV_ANIM_OFF); s->muted = 1; }
+        else { lv_slider_set_value(s->obj, s->mute_prev, LV_ANIM_OFF); s->muted = 0; }
+        lv_label_set_text_fmt(s->value, "%d%s", lv_slider_get_value(s->obj), s->unit);
+        do_action(s, s->action);
+    }
+    mute_paint(state);
+}
 static void do_action(widget_t *w, const char *action) {
-    if (!strncmp(action, "page:", 5)) { show_page(atoi(action + 5) - 1); return; }   /* local jump: no PC needed */
+    if (!strncmp(action, "page:", 5)) { show_page(atoi(action + 5) - 1); return; }
+    if (!strncmp(action, "slider.mute:", 12)) { slider_mute(action + 12, w); return; }   /* local: toggles one slider between 0 and its old level */   /* local jump: no PC needed */
     cJSON *m = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "type", "action");
     cJSON_AddStringToObject(m, "action", action);
@@ -226,7 +247,7 @@ static void refresh(void) {
         if (cJSON_IsNumber(v)) {
             int n = v->valueint, held = lv_obj_has_state(w->obj, LV_STATE_PRESSED);
             if (w->hide_empty) { if (n < 0) lv_obj_add_flag(w->card, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(w->card, LV_OBJ_FLAG_HIDDEN); }
-            if (w->mbtn && n > 0 && w->muted && !held) { w->muted = 0; lv_obj_set_style_bg_color(w->mbtn, lv_color_hex(w->mute_col), 0); }
+            if (n > 0 && w->muted && !held) { w->muted = 0; mute_paint(w->state); }
             if (n < 0) {
                 lv_obj_add_state(w->obj, LV_STATE_DISABLED);
                 lv_obj_set_style_opa(w->card, LV_OPA_40, 0);
@@ -797,38 +818,11 @@ static void add_widget0(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw,
             lv_obj_align(w->meter, LV_ALIGN_TOP_RIGHT, -16, top + 10);
         }
     }
-    cJSON *mj = cJSON_GetObjectItem(it, "mute");
-    if (!strcmp(w->type, "slider") && (cJSON_IsObject(mj) || cJSON_IsTrue(cJSON_GetObjectItem(it, "muteBtn")))) {   /* mute button inside the slider, placed and sized in Studio (percent of the slider) */
-        int mx = num(mj, "x", 76), my = num(mj, "y", 2), mw = num(mj, "w", 22), mh = num(mj, "h", 10);
-        int bw = iw * mw / 100, bh = ih * mh / 100;
-        if (bw < 24) bw = 24;
-        if (bh < 24) bh = 24;
-        w->mute_col = color(mj, "color", 0x2a2d36);
-        w->mbtn = lv_button_create(card);
-        lv_obj_set_size(w->mbtn, bw, bh);
-        lv_obj_set_pos(w->mbtn, iw * mx / 100, ih * my / 100);
-        lv_obj_set_style_radius(w->mbtn, 8, 0);
-        lv_obj_set_style_bg_color(w->mbtn, lv_color_hex(w->mute_col), 0);
-        lv_obj_set_style_shadow_width(w->mbtn, 0, 0);
-        lv_obj_t *ic = lv_label_create(w->mbtn); lv_label_set_text(ic, LV_SYMBOL_MUTE);
-        lv_obj_set_style_text_font(ic, bh >= 52 ? &lv_font_montserrat_28 : &lv_font_montserrat_20, 0);
-        lv_obj_center(ic);
-        lv_obj_add_event_cb(w->mbtn, on_mute, LV_EVENT_CLICKED, w);
-    }
     lv_obj_add_event_cb(w->obj, on_event, LV_EVENT_VALUE_CHANGED, w);
     lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_PRESSED, w);
     lv_obj_add_event_cb(w->obj, on_feel, LV_EVENT_VALUE_CHANGED, w);
 }
 
-static void on_mute(lv_event_t *e) {
-    widget_t *w = lv_event_get_user_data(e);
-    if (lv_obj_has_state(w->obj, LV_STATE_DISABLED)) return;
-    if (!w->muted) { int v = lv_slider_get_value(w->obj); w->mute_prev = v > 0 ? v : 50; lv_slider_set_value(w->obj, 0, LV_ANIM_OFF); w->muted = 1; }
-    else { lv_slider_set_value(w->obj, w->mute_prev, LV_ANIM_OFF); w->muted = 0; }
-    lv_obj_set_style_bg_color(w->mbtn, lv_color_hex(w->muted ? COL_ALERT : w->mute_col), 0);
-    sound_play(SOUND_CLICK);
-    do_action(w, w->action);
-}
 static int style_code(const char *s) { return !strcmp(s, "flat") ? 0 : !strcmp(s, "soft") ? 1 : !strcmp(s, "glass") ? 2 : !strcmp(s, "neon") ? 3 : 4; }
 static int yes(cJSON *o, const char *k) { return cJSON_IsTrue(cJSON_GetObjectItem(o, k)); }
 
