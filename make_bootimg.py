@@ -46,6 +46,8 @@ add("tabdeck", 0o40755, b"")
 add("tabdeck/tabdeck", 0o100755, (root / "build/tabdeck-shell-arm").read_bytes())
 if len(sys.argv) <= 3:
     add("tabdeck/btaudiod", 0o100755, (root / "build/btaudiod").read_bytes())
+if (root / "build/mix").exists() and len(sys.argv) > 3:
+    add("tabdeck/mix", 0o100755, (root / "build/mix").read_bytes())
 add("tabdeck/profile.json", 0o100644, (root / "profiles/default.json").read_bytes())
 add("tabdeck/init.sh", 0o100755, init_sh.read_bytes().replace(b"\r", b""))
 

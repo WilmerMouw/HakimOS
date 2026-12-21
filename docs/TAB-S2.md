@@ -15,4 +15,8 @@ Wat voor dit model nodig was:
 - De kernel kent alleen het oude `lzma`-formaat voor de ramdisk (geen xz): `make_bootimg.py` houdt het formaat van het origineel aan.
 - Aansluiten op de pc: de kabelstand komt uit `android_usb/state` en de stroomingang (`usb`).
 
-Nog niet gedaan op dit model: wifi, Bluetooth en de Lahoux-camera (hebben firmware en kernelmodules van dit model nodig).
+- Geluid (luidspreker): werkt. De audio-DSP start pas als je de firmware van de `modem`-partitie (mmcblk0p33) laadt (`echo 1 > /sys/kernel/boot_adsp/boot`); dan verschijnt de geluidskaart. De routing naar de luidspreker komt uit Samsungs eigen `mixer_paths.xml` (pad `speaker`); belangrijk zijn ook `AD STO1 Clk Sel` / `DA STO Clk Sel` = `clk_i2s1_track`. `shell/mix.c` is een klein mixer-hulpprogramma (zonder dit werd het stil). Zie `shell/init-gts210.sh`.
+
+Bluetooth: de kernel van dit model heeft geen `hci_uart`/`hci_smd` (geen HCI-lijndiscipline, geen `vhci`), dus er komt geen `hci0`, ook al is de chip (Qualcomm ROME aan `ttyHS0`) aan te zetten via rfkill. Hiervoor is een eigen kernel of een Bluetooth-stack in userspace nodig.
+
+Nog niet gedaan op dit model: wifi (stock `wlan.ko`, SDIO) en de Lahoux-camera.

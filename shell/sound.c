@@ -7,6 +7,7 @@ void sound_play(int kind) { (void)kind; }
 #include <sound/asound.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 
@@ -75,7 +76,7 @@ static void *worker(void *arg) {
 }
 
 void sound_init(void) {
-    int c = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+    int c = getenv("HAKIM_MIXER_SET") ? -1 : open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
     if (c >= 0) {
         struct snd_ctl_elem_value v; memset(&v, 0, sizeof v);
         v.id.iface = SNDRV_CTL_ELEM_IFACE_MIXER;
