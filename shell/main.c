@@ -969,9 +969,11 @@ static int usb_online(void) {
     static uint32_t last; static int on = 1;
     if (last == 0 || lv_tick_elaps(last) > 400) {
         last = lv_tick_get() | 1;
-        FILE *f = fopen("/sys/class/udc/20200000.usb/state", "r");      /* "configured" while a PC talks USB to us */
-        if (f) { char st[32] = ""; if (fscanf(f, "%31s", st) == 1) on = !strcmp(st, "configured"); fclose(f); }
-        else if ((f = fopen("/sys/class/power_supply/smb347-usb/online", "r"))) { int v = 1; if (fscanf(f, "%d", &v) == 1) on = v != 0; fclose(f); }
+        int pw = 1, cfg = 1; FILE *f;
+        /* the UDC state goes stale when the cable is pulled; the charger input reports it reliably */
+        if ((f = fopen("/sys/class/power_supply/smb347-usb/online", "r"))) { int v = 1; if (fscanf(f, "%d", &v) == 1) pw = v != 0; fclose(f); }
+        if ((f = fopen("/sys/class/udc/20200000.usb/state", "r"))) { char st[32] = ""; if (fscanf(f, "%31s", st) == 1) cfg = !strcmp(st, "configured"); fclose(f); }
+        on = pw && cfg;
     }
     return on;
 #else
