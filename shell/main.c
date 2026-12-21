@@ -1056,7 +1056,7 @@ static lv_obj_t *off_dialog;
 static void close_dialog(lv_event_t *e) { (void)e; if (off_dialog) lv_obj_delete(off_dialog); off_dialog = NULL; }
 static void power_off(lv_event_t *e) {
     (void)e;
-    int fd = open("/sys/class/backlight/backlight/brightness", O_WRONLY);
+    int fd = open(device_path("backlight"), O_WRONLY);
     if (fd >= 0) { write(fd, "0", 1); close(fd); }
     sync();
     system("reboot -p");
@@ -1088,8 +1088,10 @@ static void ask_power_off(void) {
 }
 static void set_backlight(int on) {
     char v[8];
-    int n = snprintf(v, sizeof v, "%d", on ? 10 + bright * 245 / 100 : 0);
-    int fd = open("/sys/class/backlight/backlight/brightness", O_WRONLY);
+    static int mx;
+    if (!mx) { FILE *mf = fopen(device_path("backlight_max"), "r"); if (!mf || fscanf(mf, "%d", &mx) != 1 || mx < 2) mx = 255; if (mf) fclose(mf); }
+    int n = snprintf(v, sizeof v, "%d", on ? mx / 25 + bright * (mx - mx / 25) / 100 : 0);
+    int fd = open(device_path("backlight"), O_WRONLY);
     if (fd >= 0) { write(fd, v, n); close(fd); }
 }
 static void set_screen(int on) {
@@ -1139,10 +1141,13 @@ static void volume_keys(void) {
 
 /* Tells the PC which tablet this is; the PC remembers it and restores the layout. */
 static void send_hello(void) {
-    char id[48] = "unknown", msg[160];
-    FILE *f = fopen("/sys/class/android_usb/android0/iSerial", "r");
-    if (f) { if (fgets(id, sizeof id, f)) id[strcspn(id, "\r\n")] = 0; fclose(f); }
-    snprintf(msg, sizeof msg, "{\"type\":\"hello\",\"id\":\"%s\",\"name\":\"Samsung tablet\"}", id);
+    char id[48], nm[64], msg[200];
+#ifdef __linux__
+    device_identity(id, sizeof id, nm, sizeof nm);
+#else
+    snprintf(id, sizeof id, "desktop"); snprintf(nm, sizeof nm, "Desktop");
+#endif
+    snprintf(msg, sizeof msg, "{\"type\":\"hello\",\"id\":\"%s\",\"name\":\"%s\",\"w\":%d,\"h\":%d}", id, nm, SW, SH);
     ws_send(msg);
 }
 
@@ -1155,8 +1160,8 @@ static int usb_online(void) {
         last = lv_tick_get() | 1;
         int pw = 1, cfg = 1; FILE *f;
         /* the UDC state goes stale when the cable is pulled; the charger input reports it reliably */
-        if ((f = fopen("/sys/class/power_supply/smb347-usb/online", "r"))) { int v = 1; if (fscanf(f, "%d", &v) == 1) pw = v != 0; fclose(f); }
-        if ((f = fopen("/sys/class/udc/20200000.usb/state", "r"))) { char st[32] = ""; if (fscanf(f, "%31s", st) == 1) cfg = !strcmp(st, "configured"); fclose(f); }
+        if (*device_path("usb_online") && (f = fopen(device_path("usb_online"), "r"))) { int v = 1; if (fscanf(f, "%d", &v) == 1) pw = v != 0; fclose(f); }
+        if (*device_path("udc_state") && (f = fopen(device_path("udc_state"), "r"))) { char st[32] = ""; if (fscanf(f, "%31s", st) == 1) cfg = !strcmp(st, "configured"); fclose(f); }
         on = pw && cfg;
     }
     return on;

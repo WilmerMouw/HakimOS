@@ -3,6 +3,7 @@
 #include "device.h"
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <net/if.h>
@@ -66,13 +67,95 @@ static int drm_open(const char *path) {
     close(fd); return 0;
 }
 
+static int Wp, Hp;               /* physical size after rotation (landscape) */
+static int cfg_rotate = -1, cfg_short;
+void device_geometry(int *a, int *b, int *r) { *a = Wp; *b = Hp; *r = rotate; }
+
+/* /mnt/tabdata/display.conf (optional): "rotate 270", "short 720" (logical short side, 480..1000) */
+static void read_display_conf(void) {
+    FILE *f = fopen("/mnt/tabdata/display.conf", "r"); char k[32]; int v;
+    if (!f) return;
+    while (fscanf(f, "%31s %d", k, &v) == 2) { if (!strcmp(k, "rotate")) cfg_rotate = v; else if (!strcmp(k, "short")) cfg_short = v; }
+    fclose(f);
+}
+
+static int first_dir(const char *dir, char *out, int n) {
+    DIR *d = opendir(dir); struct dirent *e; if (!d) return 0;
+    while ((e = readdir(d))) if (e->d_name[0] != '.') { snprintf(out, n, "%s", e->d_name); closedir(d); return 1; }
+    closedir(d); return 0;
+}
+static int ps_of_type(const char *want, char *out, int n) {
+    DIR *d = opendir("/sys/class/power_supply"); struct dirent *e; if (!d) return 0;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char p[160], t[24] = ""; snprintf(p, sizeof p, "/sys/class/power_supply/%s/type", e->d_name);
+        FILE *f = fopen(p, "r"); if (!f) continue;
+        if (fscanf(f, "%23s", t) != 1) t[0] = 0; fclose(f);
+        if (!strcmp(t, want)) { snprintf(out, n, "%s", e->d_name); closedir(d); return 1; }
+    }
+    closedir(d); return 0;
+}
+const char *device_path(const char *key) {
+    static char buf[8][200]; static int done[8]; int i = !strcmp(key, "backlight") ? 0 : !strcmp(key, "backlight_max") ? 1 : !strcmp(key, "usb_online") ? 2
+        : !strcmp(key, "udc_state") ? 3 : !strcmp(key, "battery_cap") ? 4 : !strcmp(key, "battery_status") ? 5 : -1;
+    if (i < 0) return "";
+    if (done[i]) return buf[i];
+    char n[96];
+    if (i < 2) { if (first_dir("/sys/class/backlight", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/backlight/%s/%s", n, i ? "max_brightness" : "brightness"); else return ""; }
+    else if (i == 2) { if (ps_of_type("USB", n, sizeof n) || ps_of_type("Mains", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/power_supply/%s/online", n); else return ""; }
+    else if (i == 3) { if (first_dir("/sys/class/udc", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/udc/%s/state", n); else return ""; }
+    else { if (ps_of_type("Battery", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/power_supply/%s/%s", n, i == 4 ? "capacity" : "status"); else return ""; }
+    done[i] = 1; return buf[i];
+}
+void device_identity(char *id, int idn, char *name, int namen) {
+    snprintf(id, idn, "unknown"); snprintf(name, namen, "Tablet");
+    FILE *f = fopen("/sys/class/android_usb/android0/iSerial", "r");
+    if (f) { if (fgets(id, idn, f)) id[strcspn(id, "\r\n")] = 0; fclose(f); }
+    if (!strcmp(id, "unknown") || !id[0]) {
+        f = fopen("/proc/cpuinfo", "r"); char l[128];
+        while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "Serial", 6) && strchr(l, ':')) { snprintf(id, idn, "%s", strchr(l, ':') + 2); id[strcspn(id, "\r\n")] = 0; break; }
+        if (f) fclose(f);
+    }
+    f = fopen("/proc/device-tree/model", "r");
+    if (f) { if (fgets(name, namen, f)) name[strcspn(name, "\r\n\"\\")] = 0; fclose(f); }
+    for (char *c = id; *c; c++) if (*c == '"' || *c == '\\') *c = '_';
+}
+
 static uint16_t *share_buf; static int share_want, share_ready; static uint32_t share_t;
 void device_share(int on) { share_want = on; if (on && !share_buf && W) share_buf = malloc((size_t)W * H * 2); if (!on) share_ready = 0; }
 const uint16_t *device_share_frame(int *w, int *h) { if (!share_ready || !share_buf) return NULL; share_ready = 0; *w = W; *h = H; return share_buf; }
 
+static inline void put_px(int ox, int oy, uint32_t c) {     /* ox,oy in the rotated physical space */
+    int dx = ox, dy = oy;
+    if (rotate == 90)       { dx = pw - 1 - oy; dy = ox; }
+    else if (rotate == 180) { dx = pw - 1 - ox; dy = ph - 1 - oy; }
+    else if (rotate == 270) { dx = oy; dy = ph - 1 - ox; }
+    ((uint32_t *)(map + dy * pitch))[dx] = c;
+}
+/* The interface is drawn at a fixed logical size (short side 600..800) and scaled to the real panel here. */
+static void flush_scaled(const lv_area_t *a, const uint32_t *src) {
+    int x0 = a->x1 * Wp / W - 1, x1 = (a->x2 + 1) * Wp / W + 1, y0 = a->y1 * Hp / H - 1, y1 = (a->y2 + 1) * Hp / H + 1;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > Wp - 1) x1 = Wp - 1; if (y1 > Hp - 1) y1 = Hp - 1;
+    for (int oy = y0; oy <= y1; oy++) {
+        int fy = ((oy * 2 + 1) * H * 128 / Hp) - 128; if (fy < 0) fy = 0;       /* 8.8 fixed point, pixel centres */
+        int sy = fy >> 8, wy = fy & 255, sy2 = sy + 1 < H ? sy + 1 : sy; if (sy >= H) sy = sy2 = H - 1;
+        for (int ox = x0; ox <= x1; ox++) {
+            int fx = ((ox * 2 + 1) * W * 128 / Wp) - 128; if (fx < 0) fx = 0;
+            int sx = fx >> 8, wx = fx & 255, sx2 = sx + 1 < W ? sx + 1 : sx; if (sx >= W) sx = sx2 = W - 1;
+            uint32_t p00 = src[sy * W + sx], p10 = src[sy * W + sx2], p01 = src[sy2 * W + sx], p11 = src[sy2 * W + sx2], o = 0;
+            for (int sh = 0; sh < 24; sh += 8) {
+                int t = ((p00 >> sh & 255) * (256 - wx) + (p10 >> sh & 255) * wx), b = ((p01 >> sh & 255) * (256 - wx) + (p11 >> sh & 255) * wx);
+                o |= (uint32_t)((t * (256 - wy) + b * wy) >> 16) << sh;
+            }
+            put_px(ox, oy, o);
+        }
+    }
+}
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     const uint32_t *src = (const uint32_t *)px;
-    for (int y = a->y1; y <= a->y2; y++)
+    if (W != Wp || H != Hp) flush_scaled(a, src);
+    else for (int y = a->y1; y <= a->y2; y++)
         for (int x = a->x1; x <= a->x2; x++) {
             int dx = x, dy = y;
             if (rotate == 90)       { dx = pw - 1 - y; dy = x; }
@@ -92,6 +175,14 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     lv_display_flush_ready(d);
 }
 
+static void touch_to_logical(int rx, int ry, int rmax_x, int rmax_y, int *lx, int *ly) {
+    int x = rx * pw / (rmax_x + 1), y = ry * ph / (rmax_y + 1), ox = x, oy = y;
+    if (rotate == 90)       { ox = y; oy = pw - 1 - x; }
+    else if (rotate == 180) { ox = pw - 1 - x; oy = ph - 1 - y; }
+    else if (rotate == 270) { ox = ph - 1 - y; oy = x; }
+    *lx = ox * W / Wp; *ly = oy * H / Hp;
+}
+
 /* all fingers, for the drawing widget (LVGL itself only follows slot 0) */
 static struct { int on, x, y; } fin[10];
 static struct input_absinfo tax, tay;
@@ -99,10 +190,7 @@ int device_touches(int *xs, int *ys, int max) {
     int n = 0;
     for (int i = 0; i < 10 && tax.maximum; i++) {
         if (!fin[i].on) continue;
-        int x = fin[i].x * pw / (tax.maximum + 1), y = fin[i].y * ph / (tay.maximum + 1), lx = x, ly = y;
-        if (rotate == 90)       { lx = y; ly = pw - 1 - x; }
-        else if (rotate == 180) { lx = pw - 1 - x; ly = ph - 1 - y; }
-        else if (rotate == 270) { lx = ph - 1 - y; ly = x; }
+        int lx, ly; touch_to_logical(fin[i].x, fin[i].y, tax.maximum, tay.maximum, &lx, &ly);
         if (n < max) { xs[n] = lx; ys[n] = ly; }
         n++;
     }
@@ -129,10 +217,7 @@ static void read_touch(lv_indev_t *in, lv_indev_data_t *data) {
         else if (e.type == EV_ABS && slot0 && e.code == ABS_MT_POSITION_Y) ry = e.value;
         else if (e.type == EV_KEY && e.code == BTN_TOUCH) down = e.value;
     }
-    int x = rx * pw / (ax.maximum + 1), y = ry * ph / (ay.maximum + 1), lx = x, ly = y;
-    if (rotate == 90)       { lx = y; ly = pw - 1 - x; }
-    else if (rotate == 180) { lx = pw - 1 - x; ly = ph - 1 - y; }
-    else if (rotate == 270) { lx = ph - 1 - y; ly = x; }
+    int lx, ly; touch_to_logical(rx, ry, ax.maximum, ay.maximum, &lx, &ly);
     data->point.x = lx; data->point.y = ly;
     data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -192,9 +277,17 @@ lv_display_t *device_init(int *sw, int *sh) {
     char path[64]; int ok = 0;
     for (int i = 0; i < 4 && !ok; i++) { snprintf(path, sizeof path, "/dev/dri/card%d", i); ok = drm_open(path); }
     if (!ok) { fprintf(stderr, "no usable display\n"); return NULL; }
+    read_display_conf();
     const char *r = getenv("TABDECK_ROTATE");
-    rotate = r ? atoi(r) : (pw < ph ? 90 : 0);
-    W = (rotate % 180) ? ph : pw; H = (rotate % 180) ? pw : ph;
+    rotate = r ? atoi(r) : cfg_rotate >= 0 ? cfg_rotate : (pw < ph ? 90 : 0);
+    Wp = (rotate % 180) ? ph : pw; Hp = (rotate % 180) ? pw : ph;
+    {   /* logical size: same look on every tablet; short side follows the panel between 600 and 800 */
+        int sshort = cfg_short >= 480 && cfg_short <= 1000 ? cfg_short : (Hp < 600 ? 600 : Hp > 900 ? 800 : Hp);
+        if (Wp < Hp) sshort = sshort;             /* a portrait panel that is not rotated: just fit it */
+        H = sshort; W = (int)((long long)Wp * sshort / Hp);
+        if (Hp == sshort) { W = Wp; }
+    }
+    fprintf(stderr, "panel %dx%d rotate %d logical %dx%d\n", pw, ph, rotate, W, H);
     *sw = W; *sh = H;
     lv_tick_set_cb(tick);
     lv_display_t *d = lv_display_create(W, H);
@@ -207,7 +300,9 @@ lv_display_t *device_init(int *sw, int *sh) {
         int t = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (t < 0) continue;
         ioctl(t, EVIOCGNAME(sizeof name), name);
-        if (strstr(name, "ouch")) { touch_fd = t; fprintf(stderr, "touch %s (%s)\n", path, name); }
+        unsigned char ab[8] = {0};
+        ioctl(t, EVIOCGBIT(EV_ABS, sizeof ab), ab);
+        if (ab[ABS_MT_POSITION_X / 8] & 1 << (ABS_MT_POSITION_X % 8)) { touch_fd = t; fprintf(stderr, "touch %s (%s)\n", path, name); }
         else close(t);
     }
     if (touch_fd >= 0) {

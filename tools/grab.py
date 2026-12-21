@@ -3,7 +3,8 @@ import pathlib, struct, subprocess, sys, zlib
 adb = str(pathlib.Path(__file__).resolve().parents[1] / "build" / "platform-tools" / "adb.exe")
 sh = lambda c: subprocess.check_output([adb, "shell", c], text=True)
 pid = sh("pidof tabdeck").split()[0]
-W, H = 1280, 800
+import os
+W, H = int(os.environ.get("GRAB_W", 1280)), int(os.environ.get("GRAB_H", 800))
 # LVGL's full-screen draw buffer lives in a large anonymous mapping. It is found by its
 # first rows, which are always the background colour.
 raw, size = None, W * H * 4

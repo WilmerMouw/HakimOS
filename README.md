@@ -93,3 +93,5 @@ Alles hieronder stel je in via de Studio; het staat in het profiel (`default.jso
 ## Tabletscherm delen in Discord
 
 Maak een knop "Tabletscherm delen in Discord" (actie `share.open`). Die opent op de pc een venster "HakimOS tablet" (`http://127.0.0.1:8788/tablet`) met het beeld van de tablet (ongeveer 6 beelden per seconde, alleen zolang het venster open is). Deel dat venster in Discord via Scherm delen, tabblad Vensters.
+
+Andere tablet of ander scherm: zie [docs/NIEUWE-TABLET.md](docs/NIEUWE-TABLET.md).

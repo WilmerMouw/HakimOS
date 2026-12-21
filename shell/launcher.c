@@ -5,6 +5,7 @@
  */
 #include "launcher.h"
 #include "extras.h"
+#include "device.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,9 +86,9 @@ static int read_int(const char *path, int def) {
     FILE *f = fopen(path, "r"); int v = def; if (f) { if (fscanf(f, "%d", &v) != 1) v = def; fclose(f); } return v;
 }
 static void battery_text(char *out, int n) {
-    int cap = read_int("/sys/class/power_supply/battery/capacity", -1);
+    int cap = (*device_path("battery_cap") ? read_int(device_path("battery_cap"), -1) : -1);
     if (cap < 0) { out[0] = 0; return; }
-    char st[24] = ""; FILE *f = fopen("/sys/class/power_supply/battery/status", "r");
+    char st[24] = ""; FILE *f = *device_path("battery_status") ? fopen(device_path("battery_status"), "r") : NULL;
     if (f) { if (fscanf(f, "%23s", st) != 1) st[0] = 0; fclose(f); }
     const char *sym = cap > 85 ? LV_SYMBOL_BATTERY_FULL : cap > 60 ? LV_SYMBOL_BATTERY_3 : cap > 35 ? LV_SYMBOL_BATTERY_2 : cap > 12 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
     snprintf(out, n, "%s%s %d%%", !strcmp(st, "Charging") ? LV_SYMBOL_CHARGE " " : "", sym, cap);
