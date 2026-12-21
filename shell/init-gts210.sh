@@ -6,6 +6,26 @@ for d in /sys/class/leds/lcd-backlight /sys/class/backlight/panel; do
     [ -f $d/max_brightness ] && [ "$(cat $d/max_brightness)" -gt 1 ] && echo $(( $(cat $d/max_brightness) * 80 / 100 )) > $d/brightness
 done
 
+# "Off": with a cable in, this tablet cannot really power down (the hardware boots into charger mode again). The shell leaves a
+# flag when you choose Uitzetten; then we stay dark and idle until the power key is pressed. Without a cable it is simply off.
+mkdir -p /mnt/tabdata; mount -t ext4 -o rw /dev/block/mmcblk0p39 /mnt/tabdata 2>/dev/null
+if [ -f /mnt/tabdata/off ]; then
+    plugged=0; n=0   # the charger input needs a few seconds after boot to report the cable
+    while [ $plugged = 0 ] && [ $n -lt 16 ]; do
+        for f in /sys/class/power_supply/usb/online /sys/class/power_supply/ac/online; do [ "$(cat $f 2>/dev/null)" = 1 ] && plugged=1; done
+        [ $plugged = 0 ] && sleep 0.5; n=$((n+1))
+    done
+    if [ $plugged = 1 ]; then
+        for d in /sys/class/leds/lcd-backlight /sys/class/backlight/panel; do [ -f $d/brightness ] && echo 0 > $d/brightness; done
+        echo 1 > /sys/class/rfkill/rfkill0/state 2>/dev/null
+        dd if=/dev/input/event4 bs=24 count=1 of=/dev/null 2>/dev/null   # qpnp_pon = power key; blocks until it is pressed
+        for d in /sys/class/leds/lcd-backlight /sys/class/backlight/panel; do
+            [ -f $d/max_brightness ] && [ "$(cat $d/max_brightness)" -gt 1 ] && echo $(( $(cat $d/max_brightness) * 80 / 100 )) > $d/brightness
+        done
+    fi
+    rm -f /mnt/tabdata/off; sync
+fi
+
 # Sound: the audio DSP firmware lives on the "modem" partition (mmcblk0p33); booting the DSP makes the sound card appear.
 (
     mkdir -p /firmware-modem
