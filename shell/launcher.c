@@ -5,6 +5,7 @@
  */
 #include "launcher.h"
 #include "extras.h"
+#include "i18n.h"
 #include "device.h"
 #include <stdio.h>
 #include <stdlib.h>

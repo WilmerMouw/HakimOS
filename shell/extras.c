@@ -1,4 +1,5 @@
 #include "extras.h"
+#include "i18n.h"
 #include "sound.h"
 #include "ws.h"
 #include "device.h"

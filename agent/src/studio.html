@@ -164,6 +164,10 @@
     <div class="hint">Een programma-slider laat alleen programma's zien die geluid maken. Achtergrondprogramma's (zoals Edge WebView, OVR Server en Claude) worden altijd overgeslagen.</div>
     <label>Extra programma's negeren (met komma's)<input id="audioIgnore" placeholder="bijvoorbeeld spotify, discord"></label>
   </div></details>
+  <details class="sec" data-k="lang"><summary>Taal / Language</summary><div class="sec-body">
+    <label>Taal / Language<select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
+    <div class="hint">Geldt voor de Studio en de tablet. / Applies to the Studio and the tablet.</div>
+  </div></details>
   <details class="sec" data-k="ext"><summary>Geïnstalleerde extensies</summary><div class="sec-body">
     <div id="extList" style="display:contents"></div>
     <label>Extensie installeren (zipbestand)<input id="extFile" type="file" accept=".zip"></label>
@@ -195,6 +199,30 @@
 </aside>
 
 <script>
+/*EN*/
+let LANG = "nl";
+function tr(t) {
+  if (LANG !== "en" || !t) return t;
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t), k = m[2];
+  if (!k) return t;
+  if (EN[k] !== undefined) return m[1] + EN[k] + m[3];
+  for (const [re, to] of EN_RX) if (re.test(k)) return m[1] + k.replace(re, to) + m[3];
+  return t;
+}
+function trNode(n) {
+  if (n.nodeType === 3) { const v = tr(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; return; }
+  if (n.nodeType !== 1 || n.tagName === "SCRIPT" || n.tagName === "STYLE") return;
+  for (const a of ["placeholder", "title"]) if (n.hasAttribute(a)) { const v = tr(n.getAttribute(a)); if (v !== n.getAttribute(a)) n.setAttribute(a, v); }
+  n.childNodes.forEach(trNode);
+}
+function startLang(l) {
+  if (l !== "en" || LANG === "en") return;
+  LANG = "en"; document.documentElement.lang = "en";
+  new MutationObserver(ms => { for (const m of ms) { if (m.type === "characterData") trNode(m.target); else m.addedNodes.forEach(trNode); } })
+    .observe(document.body, { childList:true, subtree:true, characterData:true });
+  const oc = window.confirm; window.confirm = t => oc(tr(t));
+  trNode(document.body);
+}
 const token = location.hash.slice(1);
 const ICONS = { "":"—", play:"▶", pause:"⏸", prev:"⏮", next:"⏭", stop:"⏹", mute:"🔇", volume:"🔊", audio:"🎵", home:"🏠", settings:"⚙", copy:"⧉", paste:"📋", cut:"✂", edit:"✎", folder:"📁", image:"🖼", power:"⏻", list:"☰", eye:"👁", video:"🎞", refresh:"⟳", left:"‹", close:"✕", keyboard:"⌨", loop:"🔁", save:"💾", plus:"+", minus:"−" };
 const SLIDES = [
@@ -320,7 +348,7 @@ async function loadExt() {
   const r = await api("/api/ext");
   EXT = r.ok ? await r.json() : [];
   $("#extList").replaceChildren(...EXT.map(m => {
-    const x = el("button", { textContent:"Verwijderen" });
+    const x = el("button", { className:"danger", textContent:"Deïnstalleren" });
     x.onclick = async () => {
       if (!confirm(`“${m.name}” verwijderen? Widgets ervan op je tabbladen blijven staan maar werken niet meer.`)) return;
       await api("/api/ext/" + m.id, { method:"DELETE" }); loadExt();
@@ -922,6 +950,14 @@ async function loadStore() {
     const b = el("button", { textContent: upd ? `Bijwerken naar ${e.version}` : mine ? "Opnieuw installeren" : "Installeren", className: mine && !upd ? "" : "on" });
     b.onclick = async () => { b.disabled = true; if (await installFromStore(e)) { await loadExt(); } loadStore(); };
     body.append(b);
+    if (mine) {
+      const u = el("button", { className:"danger", textContent:"Deïnstalleren" });
+      u.onclick = async () => {
+        if (!confirm(`“${e.name}” verwijderen? Widgets ervan op je tabbladen blijven staan maar werken niet meer.`)) return;
+        await api("/api/ext/" + e.id, { method:"DELETE" }); await loadExt(); loadStore();
+      };
+      body.append(u);
+    }
     return el("details", { className:"sec" }, sum, body);
   }));
 }
@@ -932,7 +968,7 @@ $("#storeAll").onclick = async () => {
 };
 $("#storeReload").onclick = loadStore;
 function render() {
-  renderTheme(); renderMore(); renderHakim();
+  renderTheme(); renderMore(); renderHakim(); $("#lang").value = profile.lang === "en" ? "en" : "nl";
   const snd = sounds();
   $("#soundOn").textContent = snd.enabled ? "Aan" : "Uit";
   $("#soundOn").classList.toggle("on", snd.enabled);
@@ -952,6 +988,7 @@ addEventListener("resize", () => profile && renderScreen());
 $("#screen").onpointerdown = () => { sel = null; render(); };
 document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add));
 $("#undo").onclick = undo;
+$("#lang").onchange = e => { edit(() => { profile.lang = e.target.value; }); setTimeout(() => location.reload(), 600); };
 $("#audioIgnore").onchange = e => edit(() => { profile.audio = { ...profile.audio, ignore:e.target.value.split(",").map(x => x.trim()).filter(Boolean) }; });
 document.addEventListener("keydown", e => {
   if (e.key === "Delete" && sel && !e.target.matches("input, select, textarea")) {
@@ -961,7 +998,29 @@ document.addEventListener("keydown", e => {
   }
   if (e.key === "Escape" && sel && !e.target.matches("input, select, textarea")) { sel = null; render(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undo(); }
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === "c" || k === "v" || k === "x") && !e.target.matches("input, select, textarea") && !String(getSelection())) {
+    if (k === "v") { if (clip) { e.preventDefault(); pasteWidget(); } }
+    else if (sel) {
+      e.preventDefault(); clip = JSON.parse(JSON.stringify(sel));
+      try { navigator.clipboard.writeText("hakimos-widget:" + JSON.stringify(clip)); } catch {}
+      if (k === "x") { const w = sel; edit(() => { cur().widgets.splice(cur().widgets.indexOf(w), 1); sel = null; }); }
+      status(k === "x" ? "Geknipt. Ctrl+V plakt hem." : "Gekopieerd. Ctrl+V plakt hem (ook op een ander tabblad).");
+    }
+  }
 });
+let clip = null;
+function pasteWidget() {
+  const g = cur().grid, c = clip;
+  for (const [ww, hh] of [[c.w, c.h], [Math.max(1, c.w >> 1), Math.max(1, c.h >> 1)], [1, 1]])
+    for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+      if (free(null, x, y, ww, hh)) {
+        const w = { ...JSON.parse(JSON.stringify(c)), x, y, w:ww, h:hh };
+        edit(() => { cur().widgets.push(w); sel = w; });
+        status("Geplakt."); return;
+      }
+  status("Geen plek meer op dit tabblad.", true);
+}
 $("#addPage").onclick = () => {
   if (profile.pages.length >= 16) return status("Maximaal 16 tabbladen.", true);
   edit(() => { profile.pages.push({ title:"Nieuw", grid:{ cols:4, rows:3 }, widgets:[] }); page = profile.pages.length - 1; sel = null; });
@@ -1001,7 +1060,7 @@ addEventListener("focus", async () => {
   try {
     const r = await fetch("/api/profile", { headers:{ "X-Token":token } });
     if (!r.ok) throw new Error(await r.text());
-    profile = await r.json(); saved = JSON.stringify(profile); render(); loadExt().then(loadStore); loadDevices(); status("Alles wat je verandert staat meteen op je tablet.");
+    profile = await r.json(); saved = JSON.stringify(profile); startLang(profile.lang); render(); loadExt().then(loadStore); loadDevices(); status("Alles wat je verandert staat meteen op je tablet.");
   } catch (e) { status(e.message, true); }
 })();
 </script>

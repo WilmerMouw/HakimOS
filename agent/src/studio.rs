@@ -156,7 +156,7 @@ pub fn serve() {
             text(401, "open Studio via de snelkoppeling")
         } else {
             match (req.method().clone(), url.as_str()) {
-                (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("studio.html").as_bytes().to_vec()),
+                (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("studio.html").replacen("/*EN*/", include_str!("studio-en.js"), 1).into_bytes()),
                 (Method::Get, "/tablet") => (200, "text/html; charset=utf-8", crate::share::PAGE.as_bytes().to_vec()),
                 (Method::Get, "/tablet/frame") => {
                     crate::share::touch();

@@ -7,6 +7,7 @@
 #include "sound.h"
 #include "extras.h"
 #include "launcher.h"
+#include "i18n.h"
 #ifdef __linux__
 #include "share.h"
 #endif
@@ -927,7 +928,9 @@ static void update_status(void) {
     lv_label_set_text(status, b);
 }
 
+int g_en;
 static void build_ui(cJSON *profile) {
+    { cJSON *lg = cJSON_GetObjectItem(profile, "lang"); g_en = cJSON_IsString(lg) && !strcmp(lg->valuestring, "en"); }
     lv_obj_t *scr = lv_screen_active();
     launcher_close_app();
     extras_reset();
