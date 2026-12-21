@@ -23,3 +23,7 @@ HakimOS draait als programma in een eigen mini-Linux dat in de opstartpartitie s
 4. Maak een volledige back-up van alle partities (zeker `efs`) voordat je iets schrijft.
 
 Met `make_bootimg.py` maak je het opstartbeeld van de herstelkernel van het nieuwe model plus de HakimOS-programma's. Bouw de tablet-app voor een andere processor (bijv. arm64) door `build_tablet.py` aan te passen.
+
+## Camera (Tab E, work in progress)
+
+The mainline kernel on the SM-T560 exposes the cameras as V4L2 (`/dev/video0`, driver `sc7730-dcam`, NV12/NV16) with the sensors `s5k4ecgx` (rear) and `sr200pc20m` (front). Streaming fails (`STREAMON: ENOENT`) because the rear sensor needs its register table `s5k4ecgx/init.bin` in the firmware path, and that file is a Samsung blob that is not in this repository. A LineageOS gtelwifi system image does not contain it either (the blobs live in a separate vendor tree). It has to come from the stock Samsung firmware for the SM-T560. Planned afterwards: a capture service on the tablet, a Windows 11 virtual camera on the PC (for Discord) and a mirror widget on the tablet itself.
