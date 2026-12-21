@@ -5,6 +5,7 @@
 #include <drm/drm_mode.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/fb.h>
 #include <linux/input.h>
 #include <net/if.h>
 #include <stdint.h>
@@ -68,14 +69,14 @@ static int drm_open(const char *path) {
 }
 
 static int Wp, Hp;               /* physical size after rotation (landscape) */
-static int cfg_rotate = -1, cfg_short;
+static int cfg_rotate = -1, cfg_short, cfg_tflip = -1;
 void device_geometry(int *a, int *b, int *r) { *a = Wp; *b = Hp; *r = rotate; }
 
 /* /mnt/tabdata/display.conf (optional): "rotate 270", "short 720" (logical short side, 480..1000) */
 static void read_display_conf(void) {
     FILE *f = fopen("/mnt/tabdata/display.conf", "r"); char k[32]; int v;
     if (!f) return;
-    while (fscanf(f, "%31s %d", k, &v) == 2) { if (!strcmp(k, "rotate")) cfg_rotate = v; else if (!strcmp(k, "short")) cfg_short = v; }
+    while (fscanf(f, "%31s %d", k, &v) == 2) { if (!strcmp(k, "rotate")) cfg_rotate = v; else if (!strcmp(k, "short")) cfg_short = v; else if (!strcmp(k, "touch_flip")) cfg_tflip = v; }
     fclose(f);
 }
 
@@ -101,7 +102,22 @@ const char *device_path(const char *key) {
     if (i < 0) return "";
     if (done[i]) return buf[i];
     char n[96];
-    if (i < 2) { if (first_dir("/sys/class/backlight", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/backlight/%s/%s", n, i ? "max_brightness" : "brightness"); else return ""; }
+    if (i < 2) {
+        /* a backlight class device with a real range; some Qualcomm panels expose a dummy one (max 0) and the real one under leds */
+        char dir[160] = ""; int mx = 0;
+        if (first_dir("/sys/class/backlight", n, sizeof n)) {
+            snprintf(dir, sizeof dir, "/sys/class/backlight/%s", n);
+            char mp[200]; snprintf(mp, sizeof mp, "%s/max_brightness", dir);
+            FILE *mf = fopen(mp, "r"); if (mf) { if (fscanf(mf, "%d", &mx) != 1) mx = 0; fclose(mf); }
+        }
+        if (mx < 2) {
+            DIR *d = opendir("/sys/class/leds"); struct dirent *e; dir[0] = 0;
+            while (d && (e = readdir(d))) if (strstr(e->d_name, "backlight")) { snprintf(dir, sizeof dir, "/sys/class/leds/%s", e->d_name); break; }
+            if (d) closedir(d);
+        }
+        if (!dir[0]) return "";
+        snprintf(buf[i], 200, "%s/%s", dir, i ? "max_brightness" : "brightness");
+    }
     else if (i == 2) { if (ps_of_type("USB", n, sizeof n) || ps_of_type("Mains", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/power_supply/%s/online", n); else return ""; }
     else if (i == 3) { if (first_dir("/sys/class/udc", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/udc/%s/state", n); else return ""; }
     else { if (ps_of_type("Battery", n, sizeof n)) snprintf(buf[i], 200, "/sys/class/power_supply/%s/%s", n, i == 4 ? "capacity" : "status"); else return ""; }
@@ -125,12 +141,14 @@ static uint16_t *share_buf; static int share_want, share_ready; static uint32_t 
 void device_share(int on) { share_want = on; if (on && !share_buf && W) share_buf = malloc((size_t)W * H * 2); if (!on) share_ready = 0; }
 const uint16_t *device_share_frame(int *w, int *h) { if (!share_ready || !share_buf) return NULL; share_ready = 0; *w = W; *h = H; return share_buf; }
 
+static int use_fb, fb_swap;
+static inline uint32_t fb_px(uint32_t c) { return fb_swap ? (c & 0xFF00FF00u) | (c >> 16 & 255) | (c & 255) << 16 : c; }
 static inline void put_px(int ox, int oy, uint32_t c) {     /* ox,oy in the rotated physical space */
     int dx = ox, dy = oy;
     if (rotate == 90)       { dx = pw - 1 - oy; dy = ox; }
     else if (rotate == 180) { dx = pw - 1 - ox; dy = ph - 1 - oy; }
     else if (rotate == 270) { dx = oy; dy = ph - 1 - ox; }
-    ((uint32_t *)(map + dy * pitch))[dx] = c;
+    ((uint32_t *)(map + dy * pitch))[dx] = fb_px(c);
 }
 /* The interface is drawn at a fixed logical size (short side 600..800) and scaled to the real panel here. */
 static void flush_scaled(const lv_area_t *a, const uint32_t *src) {
@@ -152,6 +170,28 @@ static void flush_scaled(const lv_area_t *a, const uint32_t *src) {
     }
 }
 
+/* Phones and tablets with a Qualcomm/Samsung display driver have no DRM, only the old framebuffer. */
+static struct fb_var_screeninfo fbv;
+static int fb_open(void) {
+    static const char *paths[] = { "/dev/graphics/fb0", "/dev/fb0" };
+    for (int i = 0; i < 2; i++) {
+        fd = open(paths[i], O_RDWR | O_CLOEXEC);
+        if (fd < 0) continue;
+        struct fb_fix_screeninfo fx;
+        if (ioctl(fd, FBIOGET_VSCREENINFO, &fbv) || ioctl(fd, FBIOGET_FSCREENINFO, &fx) || fbv.bits_per_pixel != 32) { close(fd); continue; }
+        map = mmap(0, fx.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (map == MAP_FAILED) { close(fd); continue; }
+        pw = fbv.xres; ph = fbv.yres; pitch = fx.line_length; use_fb = 1;
+        fb_swap = fbv.red.offset == 0;              /* RGBA instead of BGRA */
+        fbv.yoffset = 0; fbv.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+        memset(map, 0, (size_t)pitch * ph);
+        ioctl(fd, FBIOPAN_DISPLAY, &fbv);
+        fprintf(stderr, "framebuffer %s %dx%d pitch %u swap %d\n", paths[i], pw, ph, pitch, fb_swap);
+        return 1;
+    }
+    return 0;
+}
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     const uint32_t *src = (const uint32_t *)px;
     if (W != Wp || H != Hp) flush_scaled(a, src);
@@ -161,7 +201,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
             if (rotate == 90)       { dx = pw - 1 - y; dy = x; }
             else if (rotate == 180) { dx = pw - 1 - x; dy = ph - 1 - y; }
             else if (rotate == 270) { dx = y; dy = ph - 1 - x; }
-            ((uint32_t *)(map + dy * pitch))[dx] = src[y * W + x];
+            ((uint32_t *)(map + dy * pitch))[dx] = fb_px(src[y * W + x]);
         }
     if (lv_display_flush_is_last(d) && share_want && share_buf && !share_ready && tick() - share_t >= 150) {
         const uint32_t *s = (const uint32_t *)px; size_t n = (size_t)W * H;
@@ -169,14 +209,26 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
         share_ready = 1; share_t = tick();
     }
     if (lv_display_flush_is_last(d)) {
-        struct drm_mode_fb_dirty_cmd dc = { .fb_id = fb_id };
-        ioctl(fd, DRM_IOCTL_MODE_DIRTYFB, &dc);
+        if (use_fb) ioctl(fd, FBIOPAN_DISPLAY, &fbv);
+        else { struct drm_mode_fb_dirty_cmd dc = { .fb_id = fb_id }; ioctl(fd, DRM_IOCTL_MODE_DIRTYFB, &dc); }
     }
     lv_display_flush_ready(d);
 }
 
 static void touch_to_logical(int rx, int ry, int rmax_x, int rmax_y, int *lx, int *ly) {
-    int x = rx * pw / (rmax_x + 1), y = ry * ph / (rmax_y + 1), ox = x, oy = y;
+    int x, y, ox, oy;
+    if ((rmax_x < rmax_y) != (pw < ph)) {       /* the touch chip is mounted turned a quarter relative to the panel */
+        int fl = cfg_tflip < 0 ? 2 : cfg_tflip;
+        x = ry * pw / (rmax_y + 1); y = rx * ph / (rmax_x + 1);
+        if (fl & 1) x = pw - 1 - x;
+        if (fl & 2) y = ph - 1 - y;
+    } else {
+        int fl = cfg_tflip < 0 ? 0 : cfg_tflip;
+        x = rx * pw / (rmax_x + 1); y = ry * ph / (rmax_y + 1);
+        if (fl & 1) x = pw - 1 - x;
+        if (fl & 2) y = ph - 1 - y;
+    }
+    ox = x; oy = y;
     if (rotate == 90)       { ox = y; oy = pw - 1 - x; }
     else if (rotate == 180) { ox = pw - 1 - x; oy = ph - 1 - y; }
     else if (rotate == 270) { ox = ph - 1 - y; oy = x; }
@@ -276,13 +328,14 @@ lv_display_t *device_init(int *sw, int *sh) {
     loopback_up();
     char path[64]; int ok = 0;
     for (int i = 0; i < 4 && !ok; i++) { snprintf(path, sizeof path, "/dev/dri/card%d", i); ok = drm_open(path); }
+    if (!ok) ok = fb_open();
     if (!ok) { fprintf(stderr, "no usable display\n"); return NULL; }
     read_display_conf();
     const char *r = getenv("TABDECK_ROTATE");
     rotate = r ? atoi(r) : cfg_rotate >= 0 ? cfg_rotate : (pw < ph ? 90 : 0);
     Wp = (rotate % 180) ? ph : pw; Hp = (rotate % 180) ? pw : ph;
     {   /* logical size: same look on every tablet; short side follows the panel between 600 and 800 */
-        int sshort = cfg_short >= 480 && cfg_short <= 1000 ? cfg_short : (Hp < 600 ? 600 : Hp > 900 ? 800 : Hp);
+        int sshort = cfg_short >= 480 && cfg_short <= 1000 ? cfg_short : (Hp < 600 ? 600 : Hp >= 1400 ? Hp / 2 : Hp > 900 ? 800 : Hp);
         if (Wp < Hp) sshort = sshort;             /* a portrait panel that is not rotated: just fit it */
         H = sshort; W = (int)((long long)Wp * sshort / Hp);
         if (Hp == sshort) { W = Wp; }

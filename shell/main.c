@@ -1,3 +1,4 @@
+#include <dirent.h>
 #include <fcntl.h>
 /* tabdeck shell: draws the profile it receives from the host agent with LVGL. */
 #include "lvgl.h"
@@ -1160,8 +1161,23 @@ static int usb_online(void) {
         last = lv_tick_get() | 1;
         int pw = 1, cfg = 1; FILE *f;
         /* the UDC state goes stale when the cable is pulled; the charger input reports it reliably */
-        if (*device_path("usb_online") && (f = fopen(device_path("usb_online"), "r"))) { int v = 1; if (fscanf(f, "%d", &v) == 1) pw = v != 0; fclose(f); }
+        {   /* any USB or mains input that has power (names differ per tablet; several may exist) */
+            DIR *d = opendir("/sys/class/power_supply"); struct dirent *e; int seen = 0; pw = 0;
+            while (d && (e = readdir(d))) {
+                char pa[200], ty[24] = ""; int v = 0;
+                snprintf(pa, sizeof pa, "/sys/class/power_supply/%s/type", e->d_name);
+                if ((f = fopen(pa, "r"))) { if (fscanf(f, "%23s", ty) != 1) ty[0] = 0; fclose(f); }
+                if (strncmp(ty, "USB", 3) && strcmp(ty, "Mains")) continue;
+                snprintf(pa, sizeof pa, "/sys/class/power_supply/%s/online", e->d_name);
+                if ((f = fopen(pa, "r"))) { seen = 1; if (fscanf(f, "%d", &v) == 1 && v) pw = 1; fclose(f); }
+            }
+            if (d) closedir(d);
+            if (!seen) pw = 1;
+        }
         if (*device_path("udc_state") && (f = fopen(device_path("udc_state"), "r"))) { char st[32] = ""; if (fscanf(f, "%31s", st) == 1) cfg = !strcmp(st, "configured"); fclose(f); }
+        if (!cfg && (f = fopen("/sys/class/android_usb/android0/state", "r"))) {   /* older Qualcomm gadget driver */
+            char st[32] = ""; if (fscanf(f, "%31s", st) == 1) cfg = !strcmp(st, "CONFIGURED"); fclose(f);
+        }
         on = pw && cfg;
     }
     return on;

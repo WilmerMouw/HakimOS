@@ -30,17 +30,24 @@ while True:
     entries.append([v, name, data])
 
 rc = next(e for e in entries if e[1] == "init.recovery.service.rc")
-old = b"service recovery /system/bin/recovery"
-assert old in rc[2]
-rc[2] = rc[2].replace(old, b"service recovery /system/bin/sh /tabdeck/init.sh")
+import re
+init_sh = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else root / "shell/tablet-init.sh"
+part_size = int(sys.argv[4]) if len(sys.argv) > 4 else 16777216
+m = re.search(rb"service recovery \S+", rc[2])
+assert m, "no recovery service found"
+rc[2] = rc[2].replace(m.group(0), b"service recovery /system/bin/sh /tabdeck/init.sh" if b"/system/bin/recovery" in m.group(0) else b"service recovery /sbin/sh /tabdeck/init.sh")
+
+# charger boot (cable in while the tablet was off): init only runs the "charger" triggers, so start the app there too
+rc[2] += b"\n\non charger\n    start recovery\n"
 
 def add(name, mode, data):
     entries.append([[900000 + len(entries), mode, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], name, data])
 add("tabdeck", 0o40755, b"")
 add("tabdeck/tabdeck", 0o100755, (root / "build/tabdeck-shell-arm").read_bytes())
-add("tabdeck/btaudiod", 0o100755, (root / "build/btaudiod").read_bytes())
+if len(sys.argv) <= 3:
+    add("tabdeck/btaudiod", 0o100755, (root / "build/btaudiod").read_bytes())
 add("tabdeck/profile.json", 0o100644, (root / "profiles/default.json").read_bytes())
-add("tabdeck/init.sh", 0o100755, (root / "shell/tablet-init.sh").read_bytes().replace(b"\r", b""))
+add("tabdeck/init.sh", 0o100755, init_sh.read_bytes().replace(b"\r", b""))
 
 out = bytearray()
 def put(v, name, data):
@@ -52,8 +59,13 @@ for e in entries:
     put(*e)
 put([0] * 13, "TRAILER!!!", b"")
 
-rd = lzma.compress(bytes(out), check=lzma.CHECK_CRC32,
-                   filters=[{"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME}])
+if d[ro:ro + 3] == b"\x5d\x00\x00":
+    # the kernel only has the old "lzma alone" decoder (no xz): keep that format
+    rd = lzma.compress(bytes(out), format=lzma.FORMAT_ALONE,
+                       filters=[{"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 23}])
+else:
+    rd = lzma.compress(bytes(out), check=lzma.CHECK_CRC32,
+                       filters=[{"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME}])
 pad = lambda b: b + b"\0" * (-len(b) % pg)
 h = bytearray(d[:pg])
 struct.pack_into("<I", h, 16, len(rd))
@@ -62,6 +74,8 @@ for part in (kernel, rd, b"", dt):
     sha.update(part); sha.update(struct.pack("<I", len(part)))
 h[576:608] = sha.digest().ljust(32, b"\0")
 img = bytes(h) + pad(kernel) + pad(rd) + pad(dt)
-print(f"image {len(img)} bytes, partition 16777216, free {16777216 - len(img)}")
-assert len(img) <= 16777216, "does not fit"
+if d.endswith(b"SEANDROIDENFORCE"):
+    img += b"SEANDROIDENFORCE"          # Samsung bootloaders expect this footer
+print(f"image {len(img)} bytes, partition {part_size}, free {part_size - len(img)}")
+assert len(img) <= part_size, "does not fit"
 open(sys.argv[2], "wb").write(img)
