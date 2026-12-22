@@ -134,7 +134,7 @@ Andere tablet of ander scherm: zie [docs/NIEUWE-TABLET.md](docs/NIEUWE-TABLET.md
 
 ## Hé Hakim (voice, Dutch)
 Say "hé Hakim, open Spotify", "volume op 30", "volgende nummer" or a button's name. The tablet listens (`shell/micd.c`), the PC understands it with [Vosk](https://alphacephei.com/vosk/) (Dutch model, offline, CPU only) and runs it (`agent/src/hakim.rs`).
-- Once: `tools/get-vosk.ps1` (55 MB), then `install.ps1`. Turn it on in Studio, or add a "Let Hakim listen" button.
+- Once: `tools/get-vosk.ps1` (97 MB: a Dutch and an English speech model), then `install.ps1`. Turn it on in Studio, or add a "Let Hakim listen" button.
 - The recogniser starts when the tablet hears sound and closes after 15 seconds of silence, so idle costs no extra memory.
 - "open ..." works for every program and game on the PC (Start menu, Store, desktop, Steam, Epic, GOG, installed programs). An unknown name is searched for only at that moment and then remembered (`hakim-apps.json`); the first time he learns how all names sound (about 1.5 minutes).
 - He only wakes up for "(hé) Hakim" at the start of a sentence.

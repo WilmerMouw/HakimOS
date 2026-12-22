@@ -670,14 +670,16 @@ fn heard(line: &str) {
         return AWAKE.store(now_ms() + 6000, Ordering::Relaxed);
     }
     AWAKE.store(0, Ordering::Relaxed);
-    let (free, known) = line.split_once('\t').unwrap_or((line, ""));
+    let parts: Vec<&str> = line.split('\t').collect();
+    let (free, known) = (parts[0], parts.get(1).copied().unwrap_or(""));
+    let english = parts.get(2).copied().unwrap_or("").to_string();
     let known = known.replace("[unk]", " ");
-    let mut tries: Vec<String> = [after_wake(free), after_wake(&known)].into_iter().flatten().collect();
+    let mut tries: Vec<String> = [after_wake(free), after_wake(&known), after_wake(&english)].into_iter().flatten().collect();
     if tries.is_empty() {
         if !listening() {
             return;
         }
-        tries = vec![free.to_string(), known];
+        tries = vec![free.to_string(), known, english];
     }
     tries.retain(|t| !t.trim().is_empty());
     if tries.is_empty() {
@@ -822,7 +824,8 @@ mod vosk {
     unsafe impl Sync for Vosk {} // the model is read-only; every thread has its own listener
     pub struct Rec<'a>(P, &'a Vosk);
     impl Vosk {
-        pub fn load() -> Result<Vosk, String> {
+        /// `sub`: the model folder next to lib ("model" = Dutch, "model-en" = English)
+        pub fn load(sub: &str) -> Result<Vosk, String> {
             use windows::core::{HSTRING, PCSTR};
             use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
             let dir = std::fs::canonicalize(super::vosk_dir()).map_err(|e| e.to_string())?;
@@ -837,7 +840,7 @@ mod vosk {
                 let log: unsafe extern "C" fn(c_int) = get!("vosk_set_log_level");
                 log(-1);
                 let model_new: unsafe extern "C" fn(*const c_char) -> P = get!("vosk_model_new");
-                let model = model_new(CString::new(plain(dir.join("model"))).unwrap().as_ptr());
+                let model = model_new(CString::new(plain(dir.join(sub))).unwrap().as_ptr());
                 if model.is_null() {
                     return Err("model laadt niet".into());
                 }
@@ -888,11 +891,15 @@ mod vosk {
 /// Nothing else is written down. Then "!" (he was called) and the sentence, "free\tknown words", go to stdout.
 #[cfg(windows)]
 pub fn ears_main() -> Result<(), String> {
-    let v = vosk::Vosk::load()?;
+    let v = vosk::Vosk::load("model")?;
+    // English words (program names) are heard by the English model; without it only the Dutch one listens
+    let ve = vosk::Vosk::load("model-en").ok();
     let wake = v.rec(Some(r#"["hakim", "hé hakim", "[unk]"]"#));
     let free = v.rec(None);
     let words = std::env::var("HAKIM_WORDS").unwrap_or_else(|_| r#"["hakim", "open", "[unk]"]"#.into());
     let strict = v.rec(Some(&words));
+    let strict_en = ve.as_ref().map(|e| e.rec(Some(&words)));
+    let mut known_en = String::new();
     let is_call = |t: &str| called_at(&call_words(t)).is_some();
     let mut i = std::io::stdin().lock();
     let mut peak = 2500f32;
@@ -918,6 +925,9 @@ pub fn ears_main() -> Result<(), String> {
             heard.clear();
             free.reset();
             strict.reset();
+            if let Some(s) = &strict_en {
+                s.reset();
+            }
         }
         if !awake {
             heard.extend(&pcm);
@@ -940,6 +950,12 @@ pub fn ears_main() -> Result<(), String> {
                     fed = true;
                     println!("!"); // the tablet shows it at once
                     strict.reset();
+                    if let Some(s) = &strict_en {
+                        s.reset();
+                        if s.feed(&heard) {
+                            known_en = s.result();
+                        }
+                    }
                     if strict.feed(&heard) {
                         known = strict.result();
                     }
@@ -965,6 +981,11 @@ pub fn ears_main() -> Result<(), String> {
             if pause {
                 done = Some(free.last());
             } else {
+                if let Some(s) = &strict_en {
+                    if s.feed(&pcm) {
+                        known_en = known_en + " " + &s.result();
+                    }
+                }
                 if strict.feed(&pcm) {
                     known = known + " " + &strict.result();
                 }
@@ -975,10 +996,14 @@ pub fn ears_main() -> Result<(), String> {
         }
         if let Some(f) = done {
             known = known + " " + &strict.last();
-            if called || !(f.is_empty() && known.trim().is_empty()) {
-                println!("{f}\t{}", known.trim());
+            if let Some(s) = &strict_en {
+                known_en = known_en + " " + &s.last();
+            }
+            if called || !(f.is_empty() && known.trim().is_empty() && known_en.trim().is_empty()) {
+                println!("{f}\t{}\t{}", known.trim(), known_en.trim());
             }
             known.clear();
+            known_en.clear();
             heard.clear();
             (awake, maybe, called) = (false, false, false);
             wake.reset();
@@ -1003,7 +1028,8 @@ pub fn learn_main() -> Result<(), String> {
     if let Some(mut i) = ps.stdin.take() {
         let _ = i.write_all(names.iter().map(|n| b64.encode(n) + "\r\n").collect::<String>().as_bytes());
     }
-    let v = vosk::Vosk::load()?;
+    let v = vosk::Vosk::load("model")?;
+    let ve = vosk::Vosk::load("model-en").ok();
     let hear = |free: &vosk::Rec, pcm: &[i16]| {
         free.reset();
         let mut t = String::new();
@@ -1015,17 +1041,20 @@ pub fn learn_main() -> Result<(), String> {
         t + " " + &free.last()
     };
     let part = names.len().div_ceil(4).max(1);
-    let spread = |f: &(dyn Fn(&vosk::Rec, usize) -> String + Sync)| -> Vec<String> {
+    let spread = |m: &vosk::Vosk, f: &(dyn Fn(&vosk::Rec, usize) -> String + Sync)| -> Vec<String> {
         let all: Vec<usize> = (0..names.len()).collect();
         std::thread::scope(|s| {
-            let t: Vec<_> = all.chunks(part).map(|c| s.spawn(|| { let r = v.rec(None); c.iter().map(|i| f(&r, *i)).collect::<Vec<_>>() })).collect();
+            let t: Vec<_> = all.chunks(part).map(|c| s.spawn(|| { let r = m.rec(None); c.iter().map(|i| f(&r, *i)).collect::<Vec<_>>() })).collect();
             t.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
         })
     };
-    let dutch = spread(&|r, i| hear(r, &tts(&format!("Hakim, open {}", names[i]))));
+    let dutch = spread(&v, &|r, i| hear(r, &tts(&format!("Hakim, open {}", names[i]))));
     let o = ps.wait_with_output().map_err(|e| e.to_string())?;
     let sounds: Vec<Vec<i16>> = String::from_utf8_lossy(&o.stdout).lines().map(|l| b64.decode(l.trim()).unwrap_or_default().chunks_exact(2).map(|x| i16::from_le_bytes([x[0], x[1]])).collect()).collect();
-    let english = spread(&|r, i| sounds.get(i).map(|x| hear(r, x)).unwrap_or_default());
+    let english = match &ve {
+        Some(e) => spread(e, &|r, i| sounds.get(i).map(|x| hear(r, x)).unwrap_or_default()),
+        None => vec![String::new(); names.len()],
+    };
     for (i, n) in names.iter().enumerate() {
         let mut l: Vec<String> = vec![];
         let nl = after_wake(&dutch[i]).unwrap_or_default();
