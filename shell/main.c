@@ -930,38 +930,27 @@ static void update_status(void) {
 }
 
 /* The voice helper: a small microphone in the top bar while it waits for "he Hakim" (grey), blue with a glowing screen edge and
-   a banner while it listens to a command. Lives on the top layer, so it is visible on every page. */
-static lv_obj_t *hk_mic, *hk_part[3], *hk_edge, *hk_pill, *hk_dot;
+   the book (extras_listen) while it listens to a command. Lives on the top layer, so it is visible on every page. */
+static lv_obj_t *hk_mic, *hk_part[3], *hk_edge;
 static int hk_state = -1, hk_x, hk_y;
 static lv_obj_t *hk_box(lv_obj_t *par, int x, int y, int w, int h, int r) {
     lv_obj_t *o = lv_obj_create(par); lv_obj_remove_style_all(o); lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_pos(o, x, y); lv_obj_set_size(o, w, h); lv_obj_set_style_radius(o, r, 0); return o;
 }
-static void hk_pulse(void *o, int32_t v) { lv_obj_set_style_bg_opa(o, v, 0); }
 static void hakim_show(int st) {
     if (!hk_mic) {
         hk_mic = hk_box(lv_layer_top(), 0, 0, 18, 24, 0);
         hk_part[0] = hk_box(hk_mic, 5, 0, 8, 14, 4); hk_part[1] = hk_box(hk_mic, 8, 16, 2, 5, 0); hk_part[2] = hk_box(hk_mic, 4, 21, 10, 2, 0);
         hk_edge = hk_box(lv_layer_top(), 0, 0, SW, SH, 0);
         lv_obj_set_style_border_width(hk_edge, 5, 0); lv_obj_set_style_border_color(hk_edge, lv_color_hex(0x3b82f6), 0); lv_obj_set_style_border_opa(hk_edge, 255, 0);
-        hk_pill = hk_box(lv_layer_top(), 0, 0, 290, 60, 30); lv_obj_align(hk_pill, LV_ALIGN_BOTTOM_MID, 0, -40);
-        lv_obj_set_style_bg_color(hk_pill, lv_color_hex(0x1d4ed8), 0); lv_obj_set_style_bg_opa(hk_pill, 255, 0);
-        hk_dot = hk_box(hk_pill, 26, 21, 18, 18, 9); lv_obj_set_style_bg_color(hk_dot, lv_color_white(), 0);
-        lv_obj_t *l = lv_label_create(hk_pill); lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0); lv_obj_set_style_text_color(l, lv_color_white(), 0);
-        lv_label_set_text(l, "Hakim luistert..."); lv_obj_align(l, LV_ALIGN_LEFT_MID, 62, 0);
     }
     lv_obj_set_pos(hk_mic, hk_x, hk_y);
     if (st == hk_state) return;
     hk_state = st;
     for (int i = 0; i < 3; i++) { lv_obj_set_style_bg_opa(hk_part[i], 255, 0); lv_obj_set_style_bg_color(hk_part[i], lv_color_hex(st == 2 ? 0x60a5fa : 0x9ca3af), 0); }
     if (st > 0) lv_obj_remove_flag(hk_mic, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(hk_mic, LV_OBJ_FLAG_HIDDEN);
-    if (st == 2) {
-        lv_obj_remove_flag(hk_edge, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(hk_pill, LV_OBJ_FLAG_HIDDEN);
-        lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, hk_dot); lv_anim_set_exec_cb(&a, hk_pulse); lv_anim_set_values(&a, 255, 60);
-        lv_anim_set_duration(&a, 450); lv_anim_set_playback_duration(&a, 450); lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE); lv_anim_start(&a);
-    } else {
-        lv_anim_delete(hk_dot, hk_pulse); lv_obj_add_flag(hk_edge, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(hk_pill, LV_OBJ_FLAG_HIDDEN);
-    }
+    if (st == 2) { lv_obj_remove_flag(hk_edge, LV_OBJ_FLAG_HIDDEN); lv_display_trigger_activity(NULL); } else lv_obj_add_flag(hk_edge, LV_OBJ_FLAG_HIDDEN);
+    extras_listen(st == 2);                                /* the book comes up and says "Ik luister..." */
 }
 
 int g_en;
@@ -1300,6 +1289,8 @@ static void pump(int ms) {
                 update_status();
             } else if (m && !strcmp(str(m, "type"), "cover")) {
                 extras_cover(str(m, "data"));
+            } else if (m && !strcmp(str(m, "type"), "say")) {
+                extras_say(str(m, "text"), str(m, "data"), num(m, "i", 0), num(m, "n", 1), num(m, "ms", 0));
             } else if (m && !strcmp(str(m, "type"), "levels")) {
                 cJSON *lv = cJSON_GetObjectItem(m, "values");
                 for (int i = 0; i < nW; i++)

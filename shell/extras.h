@@ -24,4 +24,6 @@ void extras_game(lv_obj_t *card, const char *game, int w, int h, uint32_t accent
 void extras_profile(cJSON *profile, int sw, int sh);       /* hakim + intro settings */
 void extras_page(int page);                                /* page changed */
 void extras_poke(void);                                    /* the user pressed something */
+void extras_listen(int on);                                /* the book comes up while the PC listens to a command */
+void extras_say(const char *text, const char *b64, int i, int n, int ms);   /* ... and gives an answer: text + 16 kHz speech, in n parts */
 void extras_tick(void);                                    /* once per frame */

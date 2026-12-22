@@ -1284,8 +1284,9 @@ static int hk_x, hk_y, hk_dir = 1, hk_tx, hk_t, hk_next;
 static uint32_t hk_last, hk_blink;
 static lv_obj_t *hk_parent;
 
+static int hv_mode;
 static int hk_visible_here(void) {
-    if (!hk_on) return 0;
+    if (!hk_on || hv_mode) return 0;                       /* the talking one is on screen */
     if (!hk_npages) return 1;
     for (int i = 0; i < hk_npages; i++) if (hk_pages[i] == hk_page) return 1;
     return 0;
@@ -1373,6 +1374,84 @@ static void hk_tick(void) {
     if (hk_x > SWd - HK.s) hk_x = SWd - HK.s;
     hk_y = hk_free ? hk_y : fl;
     lv_obj_set_pos(HK.root, hk_x, hk_y + dy);
+}
+
+/* ------------------------------------------------- Hakim listens and answers: he rises at the bottom with a speech bubble */
+
+static hak_t HV;
+static lv_obj_t *hv_bub, *hv_tip, *hv_txt;
+static int hv_y;                                           /* 0 = below the screen, 1000 = fully up */
+static uint32_t hv_until, hv_last, hv_t0;
+enum { V_OFF, V_LISTEN, V_THINK, V_SAY, V_LEAVE };
+
+static void hv_text(const char *t) {
+    lv_label_set_text(hv_txt, t);
+    lv_point_t p; lv_text_get_size(&p, T(t), &lv_font_montserrat_28, 0, 0, 520, LV_TEXT_FLAG_NONE);
+    int w = imax(110, p.x + 48), h = imax(76, p.y + 36);
+    lv_obj_set_width(hv_txt, p.x + 2); lv_obj_center(hv_txt);
+    lv_obj_set_size(hv_bub, w, h);
+}
+static void hv_build(void) {
+    int s = SHd * 24 / 100;
+    hv_bub = shape(lv_layer_top(), 200, 76, 24, 0xffffff, 255);
+    hv_tip = shape(lv_layer_top(), 26, 26, 4, 0xffffff, 255);
+    lv_obj_set_style_transform_pivot_x(hv_tip, 13, 0); lv_obj_set_style_transform_pivot_y(hv_tip, 13, 0); lv_obj_set_style_transform_rotation(hv_tip, 450, 0);
+    hv_txt = label(hv_bub, "", &lv_font_montserrat_28, 0x18181b); lv_label_set_long_mode(hv_txt, LV_LABEL_LONG_WRAP);
+    hak_build(&HV, lv_layer_top(), s);
+}
+static void hv_go(int mode) {
+    if (!HV.root) hv_build();
+    if (hv_mode == V_OFF) { hv_y = 0; if (hk_made) lv_obj_add_flag(HK.root, LV_OBJ_FLAG_HIDDEN); }
+    hv_mode = mode; hv_t0 = tick_ms();
+    lv_obj_remove_flag(HV.root, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(hv_bub, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(hv_tip, LV_OBJ_FLAG_HIDDEN);
+}
+void extras_listen(int on) {
+    if (on) { hv_go(V_LISTEN); hv_text("Ik luister..."); }
+    else if (hv_mode == V_LISTEN) { hv_go(V_THINK); hv_until = tick_ms() + 1800; }   /* the answer follows, or he leaves */
+}
+void extras_say(const char *text, const char *b64, int i, int n, int ms) {
+    static uint8_t *pcm; static int len, bits; static unsigned acc;
+    if (i == 0) { free(pcm); pcm = NULL; len = bits = 0; acc = 0; }
+    size_t bl = strlen(b64);
+    if (bl) {
+        uint8_t *np = realloc(pcm, len + bl * 3 / 4 + 4); if (!np) return;
+        pcm = np;
+        for (const char *p = b64; *p && *p != '='; p++) {
+            int v = *p >= 'A' && *p <= 'Z' ? *p - 'A' : *p >= 'a' && *p <= 'z' ? *p - 'a' + 26 : *p >= '0' && *p <= '9' ? *p - '0' + 52 : *p == '+' ? 62 : *p == '/' ? 63 : -1;
+            if (v < 0) continue;
+            acc = (acc << 6 | v) & 0xffffff; bits += 6;
+            if (bits >= 8) { bits -= 8; pcm[len++] = acc >> bits; }
+        }
+    }
+    if (i + 1 < n) return;
+    hv_go(V_SAY); hv_text(text);
+    hv_until = tick_ms() + imax(2600, ms + 1200);
+    if (pcm) { sound_say((short *)pcm, len / 2); pcm = NULL; }
+}
+static void hv_tick(void) {
+    uint32_t now = tick_ms(); if (now - hv_last < 33) return;
+    hv_last = now;
+    if ((hv_mode == V_THINK || hv_mode == V_SAY) && (int32_t)(now - hv_until) > 0) hv_go(V_LEAVE);
+    int s = HV.s, t = (int)(now - hv_t0), goal = hv_mode == V_LEAVE ? 0 : 1000, d = goal - hv_y;
+    hv_y += d / 4 + (d > 0 ? 12 : d < 0 ? -12 : 0); if (hv_y > 1000) hv_y = 1000;
+    if (hv_y <= 0) {
+        hv_mode = V_OFF; hv_y = 0;
+        lv_obj_add_flag(HV.root, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(hv_bub, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(hv_tip, LV_OBJ_FLAG_HIDDEN);
+        hk_apply_config(); return;
+    }
+    int x = SWd / 2 - s * 9 / 5, full = s * 14 / 10 + 14, y = SHd - full * hv_y / 1000;
+    int talk = hv_mode == V_SAY ? sound_talk() : 0;
+    if (hv_mode == V_LISTEN) y += (t / 250) % 2 ? -3 : 0;                             /* breathes */
+    if (talk > 25) y -= 3;
+    lv_obj_set_pos(HV.root, x, y);
+    int bh = lv_obj_get_style_height(hv_bub, 0), by = y + s * 45 / 100 - bh / 2;
+    if (by + bh > SHd - 12 && hv_mode != V_LEAVE && hv_y == 1000) by = SHd - 12 - bh;
+    lv_obj_set_pos(hv_bub, x + s + 34, by); lv_obj_set_pos(hv_tip, x + s + 22, y + s * 45 / 100 - 13);
+    lv_obj_set_height(HV.mouth, imax(3, s * (5 + (hv_mode == V_SAY ? talk * 16 / 100 : 2)) / 100));
+    int px = 0, py = 0, e = s * 24 / 100, blink = (now % 3100) < 140;
+    if (hv_mode == V_THINK) { px = ((t / 300) % 2 ? 1 : -1) * e / 5; py = -e / 6; } else if (hv_mode == V_SAY) px = e / 8;
+    hak_eyes(&HV, !blink);
+    lv_obj_align(HV.pupL, LV_ALIGN_CENTER, px, py); lv_obj_align(HV.pupR, LV_ALIGN_CENTER, px, py);
 }
 
 /* ------------------------------------------------------------------- intro */
@@ -1678,5 +1757,6 @@ void extras_tick(void) {
     mirror_tick();
     draw_tick();
     if (hk_made) hk_tick();
+    if (hv_mode) hv_tick();
     if (intro_ov) intro_tick();
 }

@@ -230,6 +230,7 @@ fn main() {
         Some("--get") => return println!("{:?}", audio::get(false)),
         Some("--state") => return println!("{}", state()),
         Some("--studio") => return studio::open(),
+        Some("--hakim-say") => return hakim::say_main(args.get(2).map(String::as_str).unwrap_or("")),
         Some("--hakim-ears") => {
             if let Err(e) = hakim::ears_main() {
                 eprintln!("hakim: {e}");
@@ -330,7 +331,16 @@ fn serve(stream: TcpStream) {
     let mut next_cover = Instant::now();
     let mut cover_sent: Option<Option<SystemTime>> = None;
     let mut last_fg: Option<String> = None;
+    let mut said = hakim::answer(u64::MAX).0;
     'conn: loop {
+        if let (n, Some(msgs)) = hakim::answer(said) {
+            said = n;
+            for m in msgs {
+                if ws.send(Message::Text(m)).is_err() {
+                    break 'conn;
+                }
+            }
+        }
         if Instant::now() >= next_file {
             next_file = Instant::now() + Duration::from_millis(500);
             let now = std::fs::metadata(profile_path()).and_then(|m| m.modified()).ok();

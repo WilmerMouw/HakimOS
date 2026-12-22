@@ -136,5 +136,5 @@ Andere tablet of ander scherm: zie [docs/NIEUWE-TABLET.md](docs/NIEUWE-TABLET.md
 Say "hé Hakim, open Spotify", "volume op 30", "volgende nummer" or a button's name. The tablet listens (`shell/micd.c`), the PC understands it with [Vosk](https://alphacephei.com/vosk/) (Dutch model, offline, CPU only) and runs it (`agent/src/hakim.rs`).
 - Once: `tools/get-vosk.ps1` (55 MB), then `install.ps1`. Turn it on in Studio, or add a "Let Hakim listen" button.
 - The recogniser starts when the tablet hears sound and closes after 15 seconds of silence, so idle costs no extra memory.
-- Grey microphone in the top bar = waiting for "hé Hakim". Blue edge and banner = listening to a command. Sound and text are never stored.
+- Grey microphone in the top bar = waiting for "hé Hakim". Blue edge and the book Hakim = listening to a command. He answers in a speech bubble and with Windows' own Dutch voice, on the tablet or the PC (Studio setting). Sound and text are never stored.
 - Windows only for now, tested on the Tab E. The tablet needs `micd` in `/mnt/tabdata/bt/`.

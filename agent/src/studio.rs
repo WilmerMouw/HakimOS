@@ -184,7 +184,7 @@ pub fn serve() {
                     Err(e) => text(400, &e),
                 },
                 (Method::Get, "/api/hakim") => (200, "application/json", serde_json::to_vec(&crate::hakim::status()).unwrap()),
-                (Method::Post, "/api/hakim") => match body_of(&mut req, 300).and_then(|b| crate::hakim::command(&String::from_utf8_lossy(&b))) {
+                (Method::Post, "/api/hakim") => match body_of(&mut req, 300).and_then(|b| crate::hakim::ask(&String::from_utf8_lossy(&b))) {
                     Ok(t) => text(200, &t),
                     Err(e) => text(400, &e),
                 },
