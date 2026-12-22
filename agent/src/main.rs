@@ -1,5 +1,6 @@
 mod audio;
 mod ext;
+mod apps;
 mod hakim;
 mod input;
 mod mirror;
@@ -231,6 +232,13 @@ fn main() {
         Some("--state") => return println!("{}", state()),
         Some("--studio") => return studio::open(),
         Some("--hakim-say") => return hakim::say_main(args.get(2).map(String::as_str).unwrap_or("")),
+        Some("--hakim-try") => return hakim::try_main(),
+        Some("--hakim-learn") => {
+            if let Err(e) = hakim::learn_main() {
+                eprintln!("hakim: {e}");
+            }
+            return;
+        }
         Some("--hakim-ears") => {
             if let Err(e) = hakim::ears_main() {
                 eprintln!("hakim: {e}");

@@ -116,5 +116,7 @@ Zeg "hé Hakim, open Spotify", "volume op 30", "volgende nummer" of de naam van 
 - De herkenner start pas als de tablet geluid hoort en sluit na 15 seconden stilte; in rust kost het geen extra geheugen.
 - Grijze microfoon bovenin = hij wacht op "hé Hakim". Blauwe rand en het boekje Hakim = hij luistert naar je opdracht.
 - Hij geeft antwoord in een tekstballon en met de Nederlandse stem van Windows, op de tablet of de pc (kies in Studio). Hij kent ook "hoe laat is het", "welke dag is het", "wie ben je" en "wat kan je".
+- "open ..." werkt voor elk programma en elke game op de pc (startmenu, Store, bureaublad, Steam, Epic, GOG, geinstalleerde programma's). Kent hij de naam nog niet, dan zoekt hij pas op dat moment en onthoudt hij het (`hakim-apps.json`). De eerste keer leert hij in ongeveer anderhalve minuut hoe alle namen klinken.
+- Hij wordt alleen wakker van "(hé) Hakim" aan het begin van een zin; andere spraak wordt niet uitgewerkt.
 - Geluid en tekst worden niet bewaard. Knoppen met een eigen commando (cmd/PowerShell) draaien alleen als hun naam vrijwel precies is verstaan.
 - Nu alleen Windows, en getest op de Tab E.
