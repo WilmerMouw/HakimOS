@@ -131,3 +131,10 @@ Alles hieronder stel je in via de Studio; het staat in het profiel (`default.jso
 Maak een knop "Tabletscherm delen in Discord" (actie `share.open`). Die opent op de pc een venster "HakimOS tablet" (`http://127.0.0.1:8788/tablet`) met het beeld van de tablet (ongeveer 6 beelden per seconde, alleen zolang het venster open is). Deel dat venster in Discord via Scherm delen, tabblad Vensters.
 
 Andere tablet of ander scherm: zie [docs/NIEUWE-TABLET.md](docs/NIEUWE-TABLET.md).
+
+## Hé Hakim (voice, Dutch)
+Say "hé Hakim, open Spotify", "volume op 30", "volgende nummer" or a button's name. The tablet listens (`shell/micd.c`), the PC understands it with [Vosk](https://alphacephei.com/vosk/) (Dutch model, offline, CPU only) and runs it (`agent/src/hakim.rs`).
+- Once: `tools/get-vosk.ps1` (55 MB), then `install.ps1`. Turn it on in Studio, or add a "Let Hakim listen" button.
+- The recogniser starts when the tablet hears sound and closes after 15 seconds of silence, so idle costs no extra memory.
+- Grey microphone in the top bar = waiting for "hé Hakim". Blue edge and banner = listening to a command. Sound and text are never stored.
+- Windows only for now, tested on the Tab E. The tablet needs `micd` in `/mnt/tabdata/bt/`.

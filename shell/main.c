@@ -929,6 +929,41 @@ static void update_status(void) {
     lv_label_set_text(status, b);
 }
 
+/* The voice helper: a small microphone in the top bar while it waits for "he Hakim" (grey), blue with a glowing screen edge and
+   a banner while it listens to a command. Lives on the top layer, so it is visible on every page. */
+static lv_obj_t *hk_mic, *hk_part[3], *hk_edge, *hk_pill, *hk_dot;
+static int hk_state = -1, hk_x, hk_y;
+static lv_obj_t *hk_box(lv_obj_t *par, int x, int y, int w, int h, int r) {
+    lv_obj_t *o = lv_obj_create(par); lv_obj_remove_style_all(o); lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_pos(o, x, y); lv_obj_set_size(o, w, h); lv_obj_set_style_radius(o, r, 0); return o;
+}
+static void hk_pulse(void *o, int32_t v) { lv_obj_set_style_bg_opa(o, v, 0); }
+static void hakim_show(int st) {
+    if (!hk_mic) {
+        hk_mic = hk_box(lv_layer_top(), 0, 0, 18, 24, 0);
+        hk_part[0] = hk_box(hk_mic, 5, 0, 8, 14, 4); hk_part[1] = hk_box(hk_mic, 8, 16, 2, 5, 0); hk_part[2] = hk_box(hk_mic, 4, 21, 10, 2, 0);
+        hk_edge = hk_box(lv_layer_top(), 0, 0, SW, SH, 0);
+        lv_obj_set_style_border_width(hk_edge, 5, 0); lv_obj_set_style_border_color(hk_edge, lv_color_hex(0x3b82f6), 0); lv_obj_set_style_border_opa(hk_edge, 255, 0);
+        hk_pill = hk_box(lv_layer_top(), 0, 0, 290, 60, 30); lv_obj_align(hk_pill, LV_ALIGN_BOTTOM_MID, 0, -40);
+        lv_obj_set_style_bg_color(hk_pill, lv_color_hex(0x1d4ed8), 0); lv_obj_set_style_bg_opa(hk_pill, 255, 0);
+        hk_dot = hk_box(hk_pill, 26, 21, 18, 18, 9); lv_obj_set_style_bg_color(hk_dot, lv_color_white(), 0);
+        lv_obj_t *l = lv_label_create(hk_pill); lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0); lv_obj_set_style_text_color(l, lv_color_white(), 0);
+        lv_label_set_text(l, "Hakim luistert..."); lv_obj_align(l, LV_ALIGN_LEFT_MID, 62, 0);
+    }
+    lv_obj_set_pos(hk_mic, hk_x, hk_y);
+    if (st == hk_state) return;
+    hk_state = st;
+    for (int i = 0; i < 3; i++) { lv_obj_set_style_bg_opa(hk_part[i], 255, 0); lv_obj_set_style_bg_color(hk_part[i], lv_color_hex(st == 2 ? 0x60a5fa : 0x9ca3af), 0); }
+    if (st > 0) lv_obj_remove_flag(hk_mic, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(hk_mic, LV_OBJ_FLAG_HIDDEN);
+    if (st == 2) {
+        lv_obj_remove_flag(hk_edge, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(hk_pill, LV_OBJ_FLAG_HIDDEN);
+        lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, hk_dot); lv_anim_set_exec_cb(&a, hk_pulse); lv_anim_set_values(&a, 255, 60);
+        lv_anim_set_duration(&a, 450); lv_anim_set_playback_duration(&a, 450); lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE); lv_anim_start(&a);
+    } else {
+        lv_anim_delete(hk_dot, hk_pulse); lv_obj_add_flag(hk_edge, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(hk_pill, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 int g_en;
 static void build_ui(cJSON *profile) {
     { cJSON *lg = cJSON_GetObjectItem(profile, "lang"); g_en = cJSON_IsString(lg) && !strcmp(lg->valuestring, "en"); }
@@ -1011,6 +1046,7 @@ static void build_ui(cJSON *profile) {
     { int k = 0; cJSON_ArrayForEach(p, list) { if (k++ < count && !cJSON_IsTrue(cJSON_GetObjectItem(p, "hideTab"))) shown_tabs++; } }
     int avail = SW - status_w - gap, tw = shown_tabs ? avail / shown_tabs : 0;
     if (tw < 130) tw = 130;                              /* many tabs: the bar scrolls sideways */
+    hk_x = SW - (status_w ? status_w : 34) + 6; hk_y = (tab_bottom ? SH - bar : 0) + bar / 2 + 1;
     int ty = tab_bottom ? SH - bar : 0, py = tab_bottom ? gap / 2 : bar, tx = 0;
     tabstrip = lv_obj_create(scr);
     plain(tabstrip, 0);
@@ -1279,6 +1315,7 @@ static void pump(int ms) {
                     if (last_seq >= 0 && sq > last_seq) extras_toast(str(values, "cmd.msg"));
                     last_seq = sq;
                 }
+                hakim_show(pc_up() ? num(values, "hakim", 0) : 0);
                 refresh();
             }
             cJSON_Delete(m);
@@ -1296,6 +1333,7 @@ static void pump(int ms) {
         {   static uint32_t hud_t; if (!hud_t || lv_tick_elaps(hud_t) > 10000) { hud_t = lv_tick_get() | 1; update_status(); } }
         {   /* cable out for a few seconds: Android-like home screen; PC back: Stream Deck again */
             static uint32_t down_since;
+            if (!pc_up() && hk_state > 0) hakim_show(0);
             if (pc_up()) { down_since = 0; if (launcher_visible()) launcher_hide(); }
             else {
                 if (!down_since) down_since = lv_tick_get() | 1;

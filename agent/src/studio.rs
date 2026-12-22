@@ -183,6 +183,11 @@ pub fn serve() {
                     Ok(id) => text(200, &id),
                     Err(e) => text(400, &e),
                 },
+                (Method::Get, "/api/hakim") => (200, "application/json", serde_json::to_vec(&crate::hakim::status()).unwrap()),
+                (Method::Post, "/api/hakim") => match body_of(&mut req, 300).and_then(|b| crate::hakim::command(&String::from_utf8_lossy(&b))) {
+                    Ok(t) => text(200, &t),
+                    Err(e) => text(400, &e),
+                },
                 (Method::Get, "/api/devices") => (200, "application/json", serde_json::to_vec(&crate::device_list()).unwrap()),
                 (Method::Delete, u) if u.starts_with("/api/devices/") => match crate::forget_device(&u[13..]) {
                     Ok(()) => text(200, "ok"),

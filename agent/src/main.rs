@@ -1,5 +1,6 @@
 mod audio;
 mod ext;
+mod hakim;
 mod input;
 mod mirror;
 mod pcmstream;
@@ -139,6 +140,7 @@ fn perform(action: &str, value: Option<f64>) -> Result<(), String> {
         "volume.mute_toggle" => audio::toggle_mute(false),
         "mic.mute_toggle" => audio::toggle_mute(true),
         "system.lock" => input::lock(),
+        "hakim.listen" => hakim::listen(),
         a if a.starts_with("ext:") => match ext::invoke(a, value) {
             Ok(Some(real)) => perform(&real, value),
             Ok(None) => Ok(()),
@@ -228,6 +230,12 @@ fn main() {
         Some("--get") => return println!("{:?}", audio::get(false)),
         Some("--state") => return println!("{}", state()),
         Some("--studio") => return studio::open(),
+        Some("--hakim-ears") => {
+            if let Err(e) = hakim::ears_main() {
+                eprintln!("hakim: {e}");
+            }
+            return;
+        }
         Some("--levels") => {
             state();
             let meters = audio::Meters::new();
@@ -251,6 +259,7 @@ fn main() {
     let port = addr.rsplit(':').next().unwrap_or("8787").to_string();
     if primary {
         std::thread::spawn(move || usb_link(port));
+        std::thread::spawn(hakim::serve);
     }
     std::thread::spawn(studio::serve);
     std::thread::spawn(ext::manager);
@@ -274,12 +283,14 @@ fn usb_link(port: String) {
     let pcm = format!("tcp:{}", pcmstream::PORT);
     let share = format!("tcp:{}", share::PORT);
     let cam = format!("tcp:{}", webcam::PORT);
+    let mic = format!("tcp:{}", hakim::PORT);
     loop {
         let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &video, &video]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &pcm, &pcm]).output();
         let _ = std::process::Command::new(&adb).args(["reverse", &share, &share]).output();
         let _ = std::process::Command::new(&adb).args(["forward", &cam, &cam]).output();
+        let _ = std::process::Command::new(&adb).args(["forward", &mic, &mic]).output();
         std::thread::sleep(Duration::from_secs(3));
     }
 }

@@ -19,7 +19,7 @@ static inline const char *T(const char *nl) {
         {"Sluit de tablet aan op je pc...", "Connect the tablet to your PC..."}, {"Stil", "Quiet"}, {"Geluid uit", "Sound off"}, {"Vorige", "Previous"}, {"Volgende", "Next"},
         {"Play / pauze", "Play / pause"}, {"Vergrendel", "Lock"}, {"Vernieuw", "Refresh"}, {"Opslaan", "Save"}, {"Ongedaan", "Undo"}, {"Kopieer", "Copy"}, {"Plak", "Paste"}, {"Knip", "Cut"},
         {"Bureaublad", "Desktop"}, {"Instellingen", "Settings"}, {"Rekenmachine", "Calculator"}, {"Kladblok", "Notepad"}, {"Taakbeheer", "Task manager"}, {"Verkenner", "Explorer"},
-        {"Nieuw tabblad", "New tab"}, {"Sluit tabblad", "Close tab"}, {"Vensters", "Windows"}, {"Mic uit", "Mic off"}, {"Klaar", "Done"}, {"Fout", "Error"}, {"Ja", "Yes"}, {"Nee", "No"},
+        {"Nieuw tabblad", "New tab"}, {"Sluit tabblad", "Close tab"}, {"Vensters", "Windows"}, {"Mic uit", "Mic off"}, {"Klaar", "Done"}, {"Fout", "Error"}, {"Ja", "Yes"}, {"Nee", "No"}, {"Hakim luistert...", "Hakim is listening..."},
     };
     if (!g_en || !nl) return nl;
     for (unsigned i = 0; i < sizeof tbl / sizeof tbl[0]; i++) if (!strcmp(nl, tbl[i][0])) return tbl[i][1];

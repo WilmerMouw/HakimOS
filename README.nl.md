@@ -109,3 +109,11 @@ Open **Studio > Extensie-winkel** om een extensie te installeren of bij te werke
 Zelf een extensie maken: kopieer een voorbeeld uit `extensions/`, verhoog `version` in `manifest.json` en draai `python tools/make_registry.py` om het register en de zips opnieuw te maken.
 
 Een extensie kan programma's op je pc draaien, dus installeer alleen extensies van mensen die je vertrouwt.
+
+## Hé Hakim (spraak)
+Zeg "hé Hakim, open Spotify", "volume op 30", "volgende nummer" of de naam van een knop. De tablet luistert (`shell/micd.c`), de pc verstaat het met [Vosk](https://alphacephei.com/vosk/) (Nederlands, zonder internet, geen videokaart) en voert het uit (`agent/src/hakim.rs`).
+- Eenmalig: `tools/get-vosk.ps1` (55 MB) en daarna `install.ps1`. Aanzetten in Studio bij "Hé Hakim (spraak)", of maak een knop "Hakim laten luisteren".
+- De herkenner start pas als de tablet geluid hoort en sluit na 15 seconden stilte; in rust kost het geen extra geheugen.
+- Grijze microfoon bovenin = hij wacht op "hé Hakim". Blauwe rand en balk = hij luistert naar je opdracht.
+- Geluid en tekst worden niet bewaard. Knoppen met een eigen commando (cmd/PowerShell) draaien alleen als hun naam vrijwel precies is verstaan.
+- Nu alleen Windows, en getest op de Tab E.

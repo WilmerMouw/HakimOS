@@ -39,6 +39,10 @@ fi
         if [ -f /mnt/tabdata/bt/tabcamd ]; then
             ( while true; do /mnt/tabdata/bt/tabcamd > /tmp/tabcamd.log 2>&1; sleep 3; done ) &
         fi
+        # The tablet's microphone for the voice helper; only open while the PC asks for it
+        if [ -f /mnt/tabdata/bt/micd ]; then
+            ( while true; do /mnt/tabdata/bt/micd > /tmp/micd.log 2>&1; sleep 3; done ) &
+        fi
         sleep 1
         while true; do /tabdeck/btaudiod > /tmp/btaudiod.log 2>&1; sleep 3; done
     fi

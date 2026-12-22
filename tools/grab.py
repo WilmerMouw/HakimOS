@@ -19,6 +19,10 @@ for l in sh(f"cat /proc/{pid}/maps").splitlines():
         if at >= 0 and at + size <= len(mem):
             raw = mem[at:at + size]
             break
+    for px in (b"\xf6\x82\x3b\xff", b"\xf6\x82\x3b\x00"):   # the blue edge while Hakim listens (5 rows)
+        at = -1 if raw else mem.find(px * (W * 5))
+        if at >= 0 and at + size <= len(mem):
+            raw = mem[at:at + size]
     if not raw:   # gradient background: look for a uniform first row whose next row is uniform too and nearly the same colour
         for at in range(0, len(mem) - size, 4):
             px = mem[at:at + 4]

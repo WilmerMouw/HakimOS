@@ -105,6 +105,15 @@ fn obs_running() -> bool {
         .map(|o| String::from_utf8_lossy(&o.stdout).contains("obs64.exe")).unwrap_or(false)
 }
 
+#[cfg(windows)]
+pub fn active() -> bool {
+    obs_running()
+}
+#[cfg(not(windows))]
+pub fn active() -> bool {
+    false
+}
+
 /// Button "Webcam aan/uit": starts OBS hidden in the tray with the tablet camera and its virtual camera on, or closes OBS again.
 #[cfg(windows)]
 pub fn toggle() -> Result<(), String> {

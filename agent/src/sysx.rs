@@ -34,6 +34,7 @@ pub fn values(m: &mut Map<String, Value>) {
     }
     drop(a);
     let c = CMD.lock().unwrap();
+    m.insert("hakim".into(), crate::hakim::state().into());
     m.insert("share".into(), (crate::share::wanted() as u8).into());
     m.insert("cmd.seq".into(), c.0.into());
     m.insert("cmd.msg".into(), c.1.clone().into());
@@ -121,7 +122,7 @@ fn set_clipboard(text: &str) -> Result<(), String> {
     }
 }
 
-fn finish(msg: String) {
+pub fn finish(msg: String) {
     let one: String = msg.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let mut one = one.trim().to_string();
     if one.chars().count() > 110 {
