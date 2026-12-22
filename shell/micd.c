@@ -87,7 +87,7 @@ static void serve(int s) {
         if (poll(&pf, 1, 0) > 0) { char t[16]; if ((pf.revents & (POLLHUP | POLLRDHUP | POLLERR)) || recv(s, t, sizeof t, MSG_DONTWAIT) == 0) break; }
         int16_t b[BLK]; int r = block(fd, b); if (r < 0) break;
         floor_ += (r - floor_) * (r < floor_ ? 0.05f : 0.002f);                       /* background level: falls fast, rises slowly */
-        int hot = r > floor_ * 2.2f + 40; loud = hot ? loud + 1 : 0;
+        int hot = r > floor_ * 1.6f + 20; loud = hot ? loud + 1 : 0;
         if (loud >= 3) {
             if (!tail) for (int i = 0; i < rn; i++) if (put_block(s, ring[(rp - rn + i + PRE) % PRE])) goto out;
             tail = TAIL; rn = 0;
