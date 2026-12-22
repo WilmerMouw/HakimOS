@@ -2,6 +2,7 @@ mod audio;
 mod ext;
 mod apps;
 mod hakim;
+mod know;
 mod input;
 mod mirror;
 mod pcmstream;

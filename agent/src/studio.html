@@ -275,6 +275,7 @@ function renderVoice() {
   fetch("/api/hakim", { headers:{ "X-Token":token } }).then(r => r.json()).then(s => {
     st.textContent = !s.installed ? "De spraakherkenning is nog niet geïnstalleerd: draai tools/get-vosk.ps1 en daarna install.ps1." : !profile.voice?.enabled ? "Staat uit. De knop \"Hakim laten luisteren\" werkt wel." : s.mic ? "Verbonden met de microfoon van de tablet." : "Wacht op de microfoon van de tablet.";
   }).catch(() => {});
+  box.append(checkbox("Hakim mag dingen opzoeken op internet", profile.voice?.web !== false, v => edit(() => profile.voice = { ...profile.voice, web:v })));
   const vs = el("select"); vs.append(new Option("Op de tablet", "tablet"), new Option("Op de pc", "pc"), new Option("Alleen tekst, geen stem", "off"));
   vs.value = profile.voice?.speaker || "tablet"; vs.onchange = () => edit(() => profile.voice = { ...profile.voice, speaker:vs.value });
   const vv = el("input", { type:"range", min:10, max:100, step:10, value:profile.voice?.volume ?? 100 }); vv.onchange = () => edit(() => profile.voice = { ...profile.voice, volume:+vv.value });

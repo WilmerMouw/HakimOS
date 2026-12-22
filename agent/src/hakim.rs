@@ -353,11 +353,11 @@ fn chat(low: &str, now: i64) -> Option<String> {
     let w: Vec<&str> = low.split(|x: char| !x.is_alphanumeric()).filter(|x| !x.is_empty()).collect();
     let has = |x: &str| w.contains(&x);
     let (days, secs) = (now.div_euclid(86400), now.rem_euclid(86400));
-    if has("laat") && (has("hoe") || has("is")) {
+    if has("laat") && (has("hoe") || has("is")) && w.len() < 6 {
         let (h, m) = (secs / 3600, secs / 60 % 60);
         return Some(if m == 0 { format!("Het is {h} uur.") } else { format!("Het is {h} uur {m}.") });
     }
-    if (has("dag") || has("datum")) && (has("welke") || has("vandaag") || has("wat")) {
+    if (has("dag") || has("datum")) && (has("welke") || has("vandaag") || has("wat")) && w.len() < 7 {
         const DAY: [&str; 7] = ["donderdag", "vrijdag", "zaterdag", "zondag", "maandag", "dinsdag", "woensdag"];
         const MON: [&str; 12] = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
         let z = days + 719468;
@@ -370,8 +370,8 @@ fn chat(low: &str, now: i64) -> Option<String> {
     if has("wie") && has("ben") {
         return Some("Ik ben Hakim, het boekje van HakimOS.".into());
     }
-    if has("wat") && (has("kan") || has("kun")) {
-        return Some("Ik kan programma's openen, het volume regelen, muziek bedienen en op je knoppen drukken.".into());
+    if has("wat") && (has("kan") || has("kun")) && (has("je") || has("jij") || has("hakim")) && w.len() < 6 {
+        return Some("Ik kan programma's openen, rekenen, dingen opzoeken op internet, het weer vertellen, het volume en je muziek regelen en op je knoppen drukken.".into());
     }
     if has("gaat") && has("hoe") {
         return Some("Met mij gaat het goed!".into());
@@ -438,13 +438,24 @@ fn command(tries: &[String]) -> Result<String, String> {
             }
         }
     }
+    // a question is only what the full listener heard; the other one has too few words for it
+    let ask = tries.first().and_then(|t| crate::know::question(t));
+    if ask.is_some() {
+        tries.truncate(1);
+    }
     for t in &tries {
-        if let Some(a) = chat(t, crate::local_epoch()) {
+        if let Some(a) = chat(t, crate::local_epoch()).or_else(|| crate::know::sum(t)) {
             return Ok(a);
         }
         if let Some(p) = understand(t, &c, 0.85) {
             return act(&p);
         }
+    }
+    if let Some(q) = ask {
+        if crate::load_profile().is_ok_and(|p| p["voice"]["web"] == false) {
+            return Err("Ik mag niet op internet zoeken. Dat kun je aanzetten in Studio.".into());
+        }
+        return crate::know::answer(&q, crate::local_epoch(), |url| if DRY.load(Ordering::Relaxed) { println!("browser: {url}"); Ok(()) } else { crate::apps::open(url) });
     }
     // a program he does not know yet: only now he looks for it
     let names: Vec<String> = tries.iter().filter_map(|t| wanted(t)).filter(|n| !n.split(' ').all(|w| opens(w))).collect();
@@ -512,7 +523,8 @@ pub fn answer(seen: u64) -> (u64, Option<Vec<String>>) {
 /// Shows `text` next to the book on the tablet and speaks `aloud` (profile.voice.speaker: tablet, pc or off).
 /// Windows' own voice makes the sound, in a child process, so nothing stays in memory.
 fn say(text: &str, aloud: &str) {
-    let plain: String = text.chars().filter(|c| !c.is_control()).take(150).map(|c| match c {
+    let plain: String = text.chars().filter(|c| !c.is_control()).take(330).map(|c| match c {
+        '–' | '—' => '-', '’' | '‘' => '\'', '“' | '”' | '„' => '"', 'ç' => 'c', 'ñ' => 'n',
         'é' | 'è' | 'ë' | 'ê' => 'e', 'ï' | 'í' | 'î' => 'i', 'ö' | 'ó' | 'ô' => 'o', 'ü' | 'ú' | 'û' => 'u', 'á' | 'à' | 'ä' | 'â' => 'a', c => c,
     }).collect();
     let aloud = aloud.to_string();
@@ -683,7 +695,7 @@ fn heard(line: &str) {
 
 /// Words for the second, strict listener: the commands plus the names of the user's buttons and programs.
 fn words() -> String {
-    const BASE: &str = "hé hakim open start het de op naar en zet volume geluid microfoon harder zachter hoger lager aan uit volgende vorige nummer liedje muziek pauze stop vergrendel pc computer screenshot bureaublad webcam wissel procent een twee drie vier vijf zes zeven acht negen tien vijftien twintig dertig veertig vijftig zestig zeventig tachtig negentig honderd klap blok die scoort hoe laat is welke dag vandaag datum wie wat ben je jij kan kun gaat bedankt dankjewel hallo";
+    const BASE: &str = "hé hakim open start het de op naar en zet volume geluid microfoon harder zachter hoger lager aan uit volgende vorige nummer liedje muziek pauze stop vergrendel pc computer screenshot bureaublad webcam wissel procent een twee drie vier vijf zes zeven acht negen tien vijftien twintig dertig veertig vijftig zestig zeventig tachtig negentig honderd klap blok die scoort hoe laat is welke dag vandaag datum wie wat ben je jij kan kun gaat bedankt dankjewel hallo plus min keer maal gedeeld door komma wortel van macht kwadraat hoeveel duizend miljoen elf twaalf dertien veertien zestien zeventien achttien negentien";
     let c = context();
     let mut v: Vec<String> = BASE.split(' ').map(String::from).collect();
     let mut add = |t: &str| v.extend(t.to_lowercase().split(|x: char| !x.is_alphabetic()).filter(|x| x.len() > 2).map(String::from));

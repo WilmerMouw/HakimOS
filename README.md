@@ -138,5 +138,6 @@ Say "hé Hakim, open Spotify", "volume op 30", "volgende nummer" or a button's n
 - The recogniser starts when the tablet hears sound and closes after 15 seconds of silence, so idle costs no extra memory.
 - "open ..." works for every program and game on the PC (Start menu, Store, desktop, Steam, Epic, GOG, installed programs). An unknown name is searched for only at that moment and then remembered (`hakim-apps.json`); the first time he learns how all names sound (about 1.5 minutes).
 - He only wakes up for "(hé) Hakim" at the start of a sentence.
+- Sums (offline) and questions: Wikipedia, Wikidata and Open-Meteo get only the words of the question, without a key or account; what has no short answer opens as a search in your browser. Can be turned off in Studio.
 - Grey microphone in the top bar = waiting for "hé Hakim". Blue edge and the book Hakim = listening to a command. He answers in a speech bubble and with Windows' own Dutch voice, on the tablet or the PC (Studio setting). Sound and text are never stored.
 - Windows only for now, tested on the Tab E. The tablet needs `micd` in `/mnt/tabdata/bt/`.
