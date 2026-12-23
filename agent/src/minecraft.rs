@@ -169,10 +169,24 @@ pub fn button_token(key: &str) -> Option<String> {
     })
 }
 
-/// "key_key.attack:key.mouse.left" -> ("key.attack", "key.mouse.left")
-fn parse(line: &str) -> Option<(String, String)> {
-    let (a, k) = line.trim_end_matches('\r').strip_prefix("key_")?.split_once(':')?;
-    Some((a.to_string(), k.to_string()))
+/// "key_key.attack:key.mouse.left" -> ("key.attack", "key.mouse.left", "")
+/// A shortcut with a modifier: "key_key.jei.focusSearch:key.keyboard.f:CONTROL" -> (.., "key.keyboard.f", "CONTROL")
+fn parse(line: &str) -> Option<(String, String, String)> {
+    let (a, rest) = line.trim_end_matches('\r').strip_prefix("key_")?.split_once(':')?;
+    let mut it = rest.split(':');
+    let key = it.next()?.to_string();
+    let m = it.next().unwrap_or("").to_string();
+    Some((a.to_string(), key, m))
+}
+
+/// "CONTROL" -> "Ctrl", as the tablet shows it; the token for a key press: "ctrl+f".
+fn modifier_name(m: &str) -> Option<(&'static str, &'static str)> {
+    match m {
+        "CONTROL" => Some(("Ctrl", "ctrl")),
+        "SHIFT" => Some(("Shift", "shift")),
+        "ALT" => Some(("Alt", "alt")),
+        _ => None,
+    }
 }
 
 /// The shortcuts of one modpack, with the ones that share a key.
@@ -181,23 +195,33 @@ pub fn keys(pack: &str) -> Result<Value, String> {
 }
 fn keys_in(file: &Path) -> Result<Value, String> {
     let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let binds: Vec<(String, String)> = text.lines().filter_map(parse).filter(|(_, k)| k != "key.keyboard.unknown").collect();
+    let binds: Vec<(String, String, String)> = text.lines().filter_map(parse).filter(|(_, k, _)| k != "key.keyboard.unknown").collect();
     let list: Vec<Value> = binds
         .iter()
-        .map(|(a, k)| {
-            let m = a.split('.').next().unwrap_or("");
-            let owner = if m == "key" { "Minecraft".to_string() } else { m.to_string() };
-            json!({ "action": a, "mod": owner, "key": k, "label": key_name(k), "token": button_token(k) })
+        .map(|(a, k, m)| {
+            let owner_mod = a.split('.').next().unwrap_or("");
+            let owner = if owner_mod == "key" { "Minecraft".to_string() } else { owner_mod.to_string() };
+            let mn = modifier_name(m);
+            let label = match mn {
+                Some((shown, _)) => format!("{shown} {}", key_name(k)),
+                None => key_name(k),
+            };
+            let token = match (button_token(k), mn) {
+                (Some(t), Some((_, mt))) => Some(format!("{mt}+{t}")),
+                (Some(t), None) => Some(t),
+                _ => None,
+            };
+            json!({ "action": a, "mod": owner, "key": k, "label": label, "token": token, "modifier": m })
         })
         .collect();
-    // the same key on two shortcuts
+    // the same key with the same modifier on two shortcuts
+    let full = |k: &str, m: &str| if m.is_empty() { k.to_string() } else { format!("{k}:{m}") };
     let mut conflicts: Vec<Value> = vec![];
-    for (i, (a, k)) in binds.iter().enumerate() {
-        let same: Vec<&String> = binds.iter().filter(|(_, k2)| k2 == k).map(|(a2, _)| a2).collect();
-        if same.len() > 1 && binds[..i].iter().all(|(_, k2)| k2 != k) {
-            conflicts.push(json!({ "key": key_name(k), "actions": same }));
+    for (i, (_, k, m)) in binds.iter().enumerate() {
+        let same: Vec<&String> = binds.iter().filter(|(_, k2, m2)| full(k2, m2) == full(k, m)).map(|(a2, _, _)| a2).collect();
+        if same.len() > 1 && binds[..i].iter().all(|(_, k2, m2)| full(k2, m2) != full(k, m)) {
+            conflicts.push(json!({ "key": list[i]["label"].clone(), "actions": same }));
         }
-        let _ = a;
     }
     Ok(json!({ "binds": list, "conflicts": conflicts, "running": game_running() }))
 }
@@ -294,6 +318,7 @@ mod tests {
         assert_eq!(button_token("key.keyboard.left.control").as_deref(), Some("ctrl"));
         assert_eq!(button_token("key.keyboard.left.bracket"), None);
         assert_eq!(unescape("Create%20Live%205"), "Create Live 5");
+        assert_eq!(parse("key_key.jei.focusSearch:key.keyboard.f:CONTROL"), Some(("key.jei.focusSearch".into(), "key.keyboard.f".into(), "CONTROL".into())));
     }
     #[test]
     fn conflicts_and_mods() {
@@ -304,6 +329,18 @@ mod tests {
         assert_eq!(v["binds"][0]["mod"], "Minecraft");
         assert_eq!(v["conflicts"].as_array().unwrap().len(), 1);
         assert_eq!(v["conflicts"][0]["key"], "E");
+    }
+    #[test]
+    fn combinations() {
+        let f = tmp("key_key.jei.focusSearch:key.keyboard.f:CONTROL\nkey_key.drop:key.keyboard.f\nkey_key.use:key.mouse.left:SHIFT\n");
+        let v = keys_in(&f).unwrap();
+        assert_eq!(v["binds"][0]["label"], "Ctrl F");
+        assert_eq!(v["binds"][0]["token"], "ctrl+f");
+        assert_eq!(v["binds"][1]["label"], "F");
+        assert_eq!(v["binds"][2]["label"], "Shift Linkermuisknop");
+        assert_eq!(v["binds"][2]["token"], serde_json::Value::Null);
+        // Ctrl+F and F are different shortcuts: no conflict
+        assert_eq!(v["conflicts"].as_array().unwrap().len(), 0);
     }
     #[test]
     fn every_pack_gets_a_free_tile() {
