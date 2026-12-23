@@ -37,6 +37,12 @@ static void raw_of(const char *label, char *out, size_t n) {
     snprintf(out, n, "-");
 }
 
+/* width of a key cap in half units: a letter 2, a wide key (Shift, Enter...) 3, the space bar 8 */
+static int units(const char *label) {
+    if (!strcmp(label, "Spatie")) return 8;
+    return strlen(label) > 2 ? 3 : 2;
+}
+
 static lv_obj_t *ov, *detail, *head;
 static cJSON *binds;
 static void send_action(const char *a) {
@@ -118,7 +124,7 @@ void mc_open(const char *title, cJSON *b) {
     lv_label_set_text(xl, "Sluiten");
     lv_obj_set_style_text_font(xl, &lv_font_montserrat_16, 0);
 
-    int cw = (W - 32) / 14 - 6;
+    int W_ = W - 32;
     lv_obj_t *kb = lv_obj_create(ov);
     lv_obj_set_size(kb, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(kb, 0, 0); lv_obj_set_style_border_width(kb, 0, 0); lv_obj_set_style_pad_all(kb, 0, 0);
@@ -130,6 +136,9 @@ void mc_open(const char *title, cJSON *b) {
         lv_obj_set_style_bg_opa(row, 0, 0); lv_obj_set_style_border_width(row, 0, 0); lv_obj_set_style_pad_all(row, 0, 0);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(row, 6, 0);
+        int sum = 0;
+        for (int c = 0; c < ROWN[r]; c++) sum += units(ROWS[r][c]);
+        int unit = (W_ - 6 * (ROWN[r] - 1)) / sum;   /* one half unit in px; a row always fits the screen */
         for (int c = 0; c < ROWN[r]; c++) {
             const char *label = ROWS[r][c];
             char raw[80];
@@ -138,7 +147,7 @@ void mc_open(const char *title, cJSON *b) {
             cJSON *b2;
             cJSON_ArrayForEach(b2, binds) { cJSON *k = cJSON_GetObjectItem(b2, "key"); if (cJSON_IsString(k) && !strcmp(k->valuestring, raw)) n++; }
             lv_obj_t *cap = lv_button_create(row);
-            lv_obj_set_size(cap, cw + (strlen(label) > 2 ? cw / 2 : 0), 48);
+            lv_obj_set_size(cap, unit * units(label), 48);
             lv_obj_set_style_bg_color(cap, lv_color_hex(n == 0 ? 0x2a2a36 : n == 1 ? 0x2d6cdf : 0xc23b3b), 0);
             lv_obj_t *t = lv_label_create(cap);
             if (n > 1) lv_label_set_text_fmt(t, "%s ·%d", label, n); else lv_label_set_text(t, label);
