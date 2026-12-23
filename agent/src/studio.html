@@ -151,6 +151,7 @@
   <details class="sec" data-k="ui"><summary>Tabbalk, scherm en meldingen</summary><div class="sec-body"><div id="uiFields" style="display:contents"></div></div></details>
   <details class="sec" data-k="launcher"><summary>Beginscherm (zonder pc)</summary><div class="sec-body"><div id="launcherFields" style="display:contents"></div></div></details>
   <details class="sec" data-k="voice"><summary>Hé Hakim (spraak)</summary><div class="sec-body"><div id="voiceBox" style="display:contents"></div></div></details>
+  <details class="sec" data-k="mc"><summary>Minecraft (Modrinth)</summary><div class="sec-body"><div id="mcBox" style="display:contents"></div></div></details>
   <details class="sec" data-k="hakim"><summary>Hakim</summary><div class="sec-body"><div id="hakimBox" style="display:contents"></div></div></details>
   <details class="sec" data-k="sound"><summary>Geluid bij aanraken</summary><div class="sec-body">
     <button id="soundOn"></button>
@@ -253,6 +254,96 @@ function addGame(game) {
   status("Geen plek meer op dit tabblad.", true);
 }
 document.querySelectorAll("[data-game]").forEach(b => b.onclick = () => addGame(b.dataset.game));
+/* Minecraft (Modrinth): the keyboard of one modpack. options.txt names, as Minecraft writes them, per browser key code. */
+const MC_ROWS = [
+  ["Escape","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"],
+  ["Backquote","Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal","Backspace"],
+  ["Tab","KeyQ","KeyW","KeyE","KeyR","KeyT","KeyY","KeyU","KeyI","KeyO","KeyP","BracketLeft","BracketRight","Backslash"],
+  ["CapsLock","KeyA","KeyS","KeyD","KeyF","KeyG","KeyH","KeyJ","KeyK","KeyL","Semicolon","Quote","Enter"],
+  ["ShiftLeft","KeyZ","KeyX","KeyC","KeyV","KeyB","KeyN","KeyM","Comma","Period","Slash","ShiftRight"],
+  ["ControlLeft","AltLeft","Space","AltRight","ControlRight","ArrowLeft","ArrowDown","ArrowUp","ArrowRight"],
+];
+const MC_LABEL = { Escape:"Esc", Backquote:"`", Minus:"-", Equal:"=", Backspace:"⌫", Tab:"Tab", BracketLeft:"[", BracketRight:"]", Backslash:"\\", CapsLock:"Caps", Semicolon:";", Quote:"'", Enter:"Enter", ShiftLeft:"Shift", ShiftRight:"Shift", Comma:",", Period:".", Slash:"/", ControlLeft:"Ctrl", ControlRight:"Ctrl", AltLeft:"Alt", AltRight:"Alt", Space:"Spatie", ArrowLeft:"←", ArrowDown:"↓", ArrowUp:"↑", ArrowRight:"→" };
+const MC_NAME = { Escape:"escape", Backquote:"grave.accent", Minus:"minus", Equal:"equal", Backspace:"backspace", Tab:"tab", BracketLeft:"left.bracket", BracketRight:"right.bracket", Backslash:"backslash", CapsLock:"caps.lock", Semicolon:"semicolon", Quote:"apostrophe", Enter:"enter", ShiftLeft:"left.shift", ShiftRight:"right.shift", Comma:"comma", Period:"period", Slash:"slash", ControlLeft:"left.control", ControlRight:"right.control", AltLeft:"left.alt", AltRight:"right.alt", Space:"space", ArrowLeft:"left", ArrowDown:"down", ArrowUp:"up", ArrowRight:"right" };
+function mcName(code) {
+  if (MC_NAME[code]) return "key.keyboard." + MC_NAME[code];
+  if (/^Key[A-Z]$/.test(code)) return "key.keyboard." + code[3].toLowerCase();
+  if (/^Digit\d$/.test(code)) return "key.keyboard." + code[5];
+  if (/^F\d+$/.test(code)) return "key.keyboard." + code.toLowerCase();
+  return null;
+}
+let mcPack = null, mcKey = null, mcData = null;
+async function renderMc() {
+  const box = $("#mcBox"); box.replaceChildren();
+  const packs = await api("/api/minecraft/packs").then(r => r.ok ? r.json() : []).catch(() => []);
+  if (!packs.length) { box.append(el("div", { className:"hint", textContent:"Geen Modrinth-modpacks gevonden in %APPDATA%\\ModrinthApp\\profiles." })); return; }
+  if (!packs.some(p => p.name === mcPack)) mcPack = packs[0].name;
+  const sel = el("select");
+  packs.forEach(p => sel.append(new Option(`${p.name} (${p.mods} mods)`, p.name)));
+  sel.value = mcPack; sel.onchange = () => { mcPack = sel.value; mcKey = null; renderMc(); };
+  box.append(field("Modpack", sel));
+  const r = await api("/api/minecraft/keys/" + encodeURIComponent(mcPack));
+  if (!r.ok) { box.append(el("div", { className:"hint", textContent: await r.text() })); return; }
+  mcData = await r.json();
+  if (mcData.running) box.append(el("div", { className:"hint", textContent:"Minecraft draait nu. Sluit het om sneltoetsen te veranderen." }));
+  const byKey = {}, clash = new Set();
+  mcData.binds.forEach(b => (byKey[b.key] ??= []).push(b));
+  mcData.conflicts.forEach(c => { const k = mcData.binds.find(b => b.label === c.key)?.key; if (k) clash.add(k); });
+  const kb = el("div", { className:"mc-kb" });
+  for (const row of MC_ROWS) {
+    const line = el("div", { className:"mc-row" });
+    for (const code of row) {
+      const name = mcName(code), n = name ? (byKey[name] || []).length : 0;
+      const b = el("button", { className:"mc-key" + (name && clash.has(name) ? " clash" : n ? " bound" : ""), textContent: MC_LABEL[code] || code.replace(/^Key|^Digit/, "") + (n ? " ·" + n : "") });
+      if (!name) b.disabled = true;
+      b.onclick = () => { mcKey = code; renderMc(); };
+      if (code === mcKey) b.classList.add("on");
+      line.append(b);
+    }
+    kb.append(line);
+  }
+  box.append(kb);
+  box.append(el("div", { className:"hint", textContent:"Blauw = toets heeft een sneltoets. Rood = twee sneltoetsen delen deze toets. Het getal is het aantal." }));
+  if (mcKey) renderMcKey(box, mcKey, byKey);
+  else box.append(el("div", { className:"hint", textContent:"Tik op een toets om de sneltoetsen te zien." }));
+  box.append(el("div", { className:"hint", textContent:`Muisknoppen en pijltjes: ${mcData.binds.filter(b => b.key.startsWith("key.mouse")).length} sneltoetsen met de muis.` }));
+}
+function renderMcKey(box, code, byKey) {
+  const name = mcName(code), list = name ? (byKey[name] || []) : [];
+  box.append(el("h2", { textContent: `Toets ${MC_LABEL[code] || code}` }));
+  if (!list.length) box.append(el("div", { className:"hint", textContent:"Geen sneltoets op deze toets." }));
+  for (const b of list) {
+    const k = el("button", { textContent:`Knop maken: ${b.label}` });
+    k.disabled = !b.token;
+    k.onclick = () => mcMakeButton(b);
+    box.append(el("div", { className:"mc-bind" }, el("span", { textContent:`${b.mod}: ${b.action}` }), k));
+  }
+  if (!b_token_hint(list)) box.append(el("div", { className:"hint", textContent:"Muisknoppen en pijltjes kan Hakim niet indrukken: een knop daarvoor kan niet." }));
+  const act = el("input", { placeholder:"bijvoorbeeld key.inventory of mod.actie", list:"mcActions" });
+  const dl = el("datalist", { id:"mcActions" }, ...mcData.binds.map(b => el("option", { value:b.action })));
+  const save = el("button", { className:"primary", textContent:"Deze toets opslaan" });
+  save.onclick = async () => {
+    if (!act.value.trim()) return;
+    const r = await api("/api/minecraft/set", { method:"POST", body: JSON.stringify({ pack: mcPack, action: act.value.trim(), code }) });
+    status(r.ok ? "Sneltoets opgeslagen. Die telt pas als je Minecraft weer start." : await r.text(), !r.ok);
+    if (r.ok) renderMc();
+  };
+  box.append(field("Sneltoets (naam uit het overzicht)", act), dl, save);
+}
+function b_token_hint(list) { return list.length === 0 || list.some(b => b.token); }
+/* A button that presses the key, in the Minecraft tab of this modpack (made once, then it stays). */
+function mcMakeButton(b) {
+  let p = profile.pages.find(x => x.app === "Modrinth App");
+  if (!p) {
+    edit(() => profile.pages.push({ title:"Minecraft", app:"Modrinth App", grid:{ cols:4, rows:3 }, widgets:[] }));
+    p = profile.pages[profile.pages.length - 1];
+  }
+  const spot = [[2,2],[1,2],[1,1]].map(([ww, hh]) => { for (let y = 0; y < p.grid.rows; y++) for (let x = 0; x < p.grid.cols; x++) if (!p.widgets.some(o => !(x >= o.x + o.w || x + ww <= o.x || y >= o.y + o.h || y + hh <= o.y)) && x + ww <= p.grid.cols && y + hh <= p.grid.rows) return { x, y, ww, hh }; return null; }).find(Boolean);
+  if (!spot) { status("Geen plek meer in het Minecraft-tabblad. Maak het tabblad groter.", true); return; }
+  const label = `${b.mod === "Minecraft" ? "" : b.mod + ": "}${b.label}`;
+  edit(() => p.widgets.push({ type:"button", icon:"play", label, action:"keys:" + b.token, x:spot.x, y:spot.y, w:spot.ww, h:spot.hh, mc:mcPack }));
+  status(`Knop “${label}” staat in het Minecraft-tabblad.`);
+}
 function renderHakim() {
   const h = { enabled:false, size:100, walk:true, jump:true, sleep:true, react:true, where:"bottom", pages:[], ...profile.hakim };
   const set = (k, v) => edit(() => profile.hakim = { ...h, [k]: v });
@@ -1002,7 +1093,7 @@ $("#storeAll").onclick = async () => {
 };
 $("#storeReload").onclick = loadStore;
 function render() {
-  renderTheme(); renderMore(); renderHakim(); renderVoice(); $("#lang").value = profile.lang === "en" ? "en" : "nl";
+  renderTheme(); renderMore(); renderHakim(); renderVoice(); renderMc(); $("#lang").value = profile.lang === "en" ? "en" : "nl";
   const snd = sounds();
   $("#soundOn").textContent = snd.enabled ? "Aan" : "Uit";
   $("#soundOn").classList.toggle("on", snd.enabled);
