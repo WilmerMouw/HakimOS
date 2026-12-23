@@ -388,7 +388,9 @@ fn serve(stream: TcpStream) {
                                 }
                             }
                         }
-                        let msg = json!({"type": "profile", "profile": p}).to_string();
+                        let mut sendp = p.clone();
+                        minecraft::attach(&mut sendp);
+                        let msg = json!({"type": "profile", "profile": sendp}).to_string();
                         if ws.send(Message::Text(msg)).is_err() {
                             break;
                         }

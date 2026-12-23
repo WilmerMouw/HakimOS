@@ -118,6 +118,22 @@ pub fn key_from_code(code: &str) -> Option<String> {
     Some(format!("key.keyboard.{k}"))
 }
 
+/// Puts the shortcuts of each keyboard button ("mc:keys") into the profile that goes to the tablet.
+pub fn attach(profile: &mut Value) {
+    let Some(pages) = profile["pages"].as_array_mut() else { return };
+    for page in pages.iter_mut() {
+        let Some(widgets) = page["widgets"].as_array_mut() else { continue };
+        for w in widgets.iter_mut() {
+            if w["action"].as_str() != Some("mc:keys") {
+                continue;
+            }
+            let pack = w["mc"].as_str().unwrap_or("").to_string();
+            let Ok(k) = keys(&pack) else { continue };
+            w["binds"] = k["binds"].clone();
+        }
+    }
+}
+
 /// The token the HakimOS "keys:" buttons understand (see input::keys), when there is one.
 pub fn button_token(key: &str) -> Option<String> {
     let k = key.strip_prefix("key.keyboard.")?;

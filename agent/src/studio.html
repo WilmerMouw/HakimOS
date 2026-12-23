@@ -307,6 +307,17 @@ async function renderMc() {
   if (mcKey) renderMcKey(box, mcKey, byKey);
   else box.append(el("div", { className:"hint", textContent:"Tik op een toets om de sneltoetsen te zien." }));
   box.append(el("div", { className:"hint", textContent:`Muisknoppen en pijltjes: ${mcData.binds.filter(b => b.key.startsWith("key.mouse")).length} sneltoetsen met de muis.` }));
+  const kbBtn = el("button", { textContent:"Toetsenbord-knop op tablet maken" });
+  kbBtn.onclick = () => {
+    let p = profile.pages.find(x => x.app === "Modrinth App");
+    if (!p) { edit(() => profile.pages.push({ title:"Minecraft", app:"Modrinth App", grid:{ cols:4, rows:3 }, widgets:[] })); p = profile.pages[profile.pages.length - 1]; }
+    if (p.widgets.some(w => w.action === "mc:keys" && w.mc === mcPack)) { status("Er staat al een toetsenbord-knop in dit modpack."); return; }
+    const spot = [[2,2],[1,2],[1,1]].map(([ww, hh]) => { for (let y = 0; y < p.grid.rows; y++) for (let x = 0; x < p.grid.cols; x++) if (!p.widgets.some(o => !(x >= o.x + o.w || x + ww <= o.x || y >= o.y + o.h || y + hh <= o.y)) && x + ww <= p.grid.cols && y + hh <= p.grid.rows) return { x, y, ww, hh }; return null; }).find(Boolean);
+    if (!spot) { status("Geen plek meer in het Minecraft-tabblad.", true); return; }
+    edit(() => p.widgets.push({ type:"button", icon:"keyboard", label:"Toetsen", action:"mc:keys", mc:mcPack, x:spot.x, y:spot.y, w:spot.ww, h:spot.hh }));
+    status("Toetsenbord-knop staat in het Minecraft-tabblad.");
+  };
+  box.append(kbBtn);
 }
 function renderMcKey(box, code, byKey) {
   const name = mcName(code), list = name ? (byKey[name] || []) : [];
