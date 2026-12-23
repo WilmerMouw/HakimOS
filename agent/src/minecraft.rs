@@ -118,19 +118,39 @@ pub fn key_from_code(code: &str) -> Option<String> {
     Some(format!("key.keyboard.{k}"))
 }
 
-/// Puts the shortcuts of each keyboard button ("mc:keys") into the profile that goes to the tablet.
+/// The profile that goes to the tablet: the Minecraft tab gets one tile per modpack, in the free cells.
+/// A tile opens that modpack's keyboard; the tablet asks for its shortcuts only then.
 pub fn attach(profile: &mut Value) {
     let Some(pages) = profile["pages"].as_array_mut() else { return };
     for page in pages.iter_mut() {
-        let Some(widgets) = page["widgets"].as_array_mut() else { continue };
-        for w in widgets.iter_mut() {
-            if w["action"].as_str() != Some("mc:keys") {
-                continue;
-            }
-            let pack = w["mc"].as_str().unwrap_or("").to_string();
-            let Ok(k) = keys(&pack) else { continue };
-            w["binds"] = k["binds"].clone();
+        if page["app"].as_str() != Some("Modrinth App") {
+            continue;
         }
+        let names: Vec<String> = packs().as_array().into_iter().flatten().filter_map(|p| p["name"].as_str().map(String::from)).collect();
+        let cols = page["grid"]["cols"].as_u64().unwrap_or(4) as usize;
+        let mut rows = page["grid"]["rows"].as_u64().unwrap_or(3) as usize;
+        let Some(widgets) = page["widgets"].as_array_mut() else { continue };
+        let mut taken: Vec<(usize, usize)> = widgets.iter().flat_map(|w| {
+            let (x, y) = (w["x"].as_u64().unwrap_or(0) as usize, w["y"].as_u64().unwrap_or(0) as usize);
+            let (ww, hh) = (w["w"].as_u64().unwrap_or(1) as usize, w["h"].as_u64().unwrap_or(1) as usize);
+            (0..hh).flat_map(move |dy| (0..ww).map(move |dx| (x + dx, y + dy)))
+        }).collect();
+        let mut free = || loop {
+            for y in 0..rows {
+                for x in 0..cols {
+                    if !taken.contains(&(x, y)) {
+                        taken.push((x, y));
+                        return (x, y);
+                    }
+                }
+            }
+            rows += 1; // no room left: one more row
+        };
+        for name in names {
+            let (x, y) = free();
+            widgets.push(json!({"type": "button", "icon": "keyboard", "label": name, "action": "mc:keys", "mc": name, "auto": true, "x": x, "y": y, "w": 1, "h": 1}));
+        }
+        page["grid"]["rows"] = json!(rows);
     }
 }
 
@@ -284,6 +304,23 @@ mod tests {
         assert_eq!(v["binds"][0]["mod"], "Minecraft");
         assert_eq!(v["conflicts"].as_array().unwrap().len(), 1);
         assert_eq!(v["conflicts"][0]["key"], "E");
+    }
+    #[test]
+    fn every_pack_gets_a_free_tile() {
+        let mut p = json!({"pages": [{"app": "Modrinth App", "grid": {"cols": 4, "rows": 1},
+            "widgets": [{"type": "button", "x": 0, "y": 0, "w": 2, "h": 1, "action": "keys:media_play"}]}]});
+        attach(&mut p);
+        let page = &p["pages"][0];
+        let tiles: Vec<&Value> = page["widgets"].as_array().unwrap().iter().filter(|w| w["auto"] == true).collect();
+        assert_eq!(tiles.len(), packs().as_array().unwrap().len());
+        // no two widgets share a cell
+        let mut cells = std::collections::HashSet::new();
+        for w in page["widgets"].as_array().unwrap() {
+            for dx in 0..w["w"].as_u64().unwrap() { for dy in 0..w["h"].as_u64().unwrap() {
+                assert!(cells.insert((w["x"].as_u64().unwrap() + dx, w["y"].as_u64().unwrap() + dy)));
+            } }
+        }
+        assert!(page["grid"]["rows"].as_u64().unwrap() >= 2);
     }
     #[test]
     fn set_keeps_the_rest_and_a_backup() {

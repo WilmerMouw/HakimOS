@@ -44,7 +44,7 @@ static int units(const char *label) {
 }
 
 static lv_obj_t *ov, *detail, *head;
-static cJSON *binds;
+static cJSON *binds;   /* a copy: the message it came in is freed after the call */
 static void send_action(const char *a) {
     cJSON *m = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "type", "action");
@@ -97,7 +97,8 @@ static void cap_cb(lv_event_t *e) {
 
 void mc_open(const char *title, cJSON *b) {
     if (ov) return;
-    binds = b;
+    if (binds) cJSON_Delete(binds);
+    binds = b ? cJSON_Duplicate(b, 1) : cJSON_CreateArray();
     lv_obj_t *scr = lv_layer_top();
     int W = lv_display_get_horizontal_resolution(NULL), H = lv_display_get_vertical_resolution(NULL);
     ov = lv_obj_create(scr);

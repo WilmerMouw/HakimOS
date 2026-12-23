@@ -42,7 +42,7 @@ typedef struct {
     int confirm, cooldown, silent, snap, hide_empty, muted, mute_prev;
     uint32_t last_fire;
     char done[64], confirm_text[64], long_action[160];
-    cJSON *mc;   /* Minecraft keyboard: the shortcuts the PC sent with this button */
+    char pack[128];   /* Minecraft keyboard: the modpack this button opens */
 } widget_t;
 static widget_t W[MAX_W]; static int nW;
 static lv_obj_t *pages[MAX_P], *tabs[MAX_P], *status, *tabstrip;
@@ -149,7 +149,15 @@ static void slider_mute(const char *state, widget_t *btn) {
 }
 static void do_action(widget_t *w, const char *action) {
     if (!strncmp(action, "page:", 5)) { show_page(atoi(action + 5) - 1); return; }
-    if (!strcmp(action, "mc:keys")) { mc_open("Minecraft", w->mc); return; }   /* local: opens the keyboard, no PC needed */
+    if (!strcmp(action, "mc:keys")) {   /* the PC reads this modpack's shortcuts and answers with "mckeys" */
+        cJSON *q = cJSON_CreateObject();
+        cJSON_AddStringToObject(q, "type", "mckeys_get");
+        cJSON_AddStringToObject(q, "pack", w->pack);
+        char *s = cJSON_PrintUnformatted(q);
+        ws_send(s);
+        cJSON_free(s); cJSON_Delete(q);
+        return;
+    }
     if (!strncmp(action, "slider.mute:", 12)) { slider_mute(action + 12, w); return; }   /* local: toggles one slider between 0 and its old level */   /* local jump: no PC needed */
     cJSON *m = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "type", "action");
@@ -566,7 +574,7 @@ static void add_widget0(lv_obj_t *parent, cJSON *it, int cols, int rows, int aw,
     memset(w, 0, sizeof *w);
     snprintf(w->type, sizeof w->type, "%s", str(it, "type"));
     snprintf(w->action, sizeof w->action, "%s", str(it, "action"));
-    if (!strcmp(w->action, "mc:keys")) { cJSON *bb = cJSON_GetObjectItem(it, "binds"); w->mc = cJSON_IsArray(bb) ? cJSON_Duplicate(bb, 1) : NULL; }
+    snprintf(w->pack, sizeof w->pack, "%s", str(it, "mc"));
     snprintf(w->state, sizeof w->state, "%s", str(it, "state"));
     snprintf(w->label_state, sizeof w->label_state, "%s", str(it, "label_state"));
     { cJSON *u = cJSON_GetObjectItem(it, "unit"); snprintf(w->unit, sizeof w->unit, "%s", cJSON_IsString(u) ? u->valuestring : "%"); }
@@ -1270,7 +1278,9 @@ static void pump(int ms) {
         }
         while (ws_poll(msg, sizeof msg)) {
             cJSON *m = cJSON_Parse(msg);
-            if (m && !strcmp(str(m, "type"), "profile")) {
+            if (m && !strcmp(str(m, "type"), "mckeys")) {
+                if (cJSON_GetObjectItem(m, "binds")) mc_open(str(m, "pack"), cJSON_GetObjectItem(m, "binds"));
+            } else if (m && !strcmp(str(m, "type"), "profile")) {
                 launcher_remember_camera(cJSON_GetObjectItem(m, "profile"));
                 build_ui(cJSON_GetObjectItem(m, "profile"));
                 shown = -1;

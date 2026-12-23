@@ -473,6 +473,18 @@ fn serve(stream: TcpStream) {
                         overlay::handle(&v);
                         continue;
                     }
+                    if v["type"] == "mckeys_get" {
+                        // the tablet opened a modpack's keyboard: its shortcuts, read now
+                        let pack = v["pack"].as_str().unwrap_or("");
+                        let reply = match minecraft::keys(pack) {
+                            Ok(k) => json!({"type": "mckeys", "pack": pack, "binds": k["binds"]}),
+                            Err(e) => json!({"type": "mckeys", "pack": pack, "error": e}),
+                        };
+                        if ws.send(Message::Text(reply.to_string())).is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     if v["type"] == "view" {
                         ext::set_view(v["page"].as_i64().unwrap_or(-1));
                         continue;
