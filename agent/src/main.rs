@@ -3,6 +3,7 @@ mod ext;
 mod apps;
 mod hakim;
 mod know;
+mod minecraft;
 mod input;
 mod mirror;
 mod pcmstream;

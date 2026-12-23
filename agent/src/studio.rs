@@ -183,6 +183,18 @@ pub fn serve() {
                     Ok(id) => text(200, &id),
                     Err(e) => text(400, &e),
                 },
+                (Method::Get, "/api/minecraft/packs") => (200, "application/json", crate::minecraft::packs().to_string().into_bytes()),
+                (Method::Get, u) if u.starts_with("/api/minecraft/keys/") => match crate::minecraft::keys(&crate::minecraft::unescape(&u[20..])) {
+                    Ok(v) => (200, "application/json", v.to_string().into_bytes()),
+                    Err(e) => text(400, &e),
+                },
+                (Method::Post, "/api/minecraft/set") => match body_of(&mut req, 4096).and_then(|b| {
+                    let v: serde_json::Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+                    crate::minecraft::set(v["pack"].as_str().unwrap_or(""), v["action"].as_str().unwrap_or(""), v["code"].as_str().unwrap_or(""))
+                }) {
+                    Ok(()) => text(200, "ok"),
+                    Err(e) => text(400, &e),
+                },
                 (Method::Get, "/api/hakim") => (200, "application/json", serde_json::to_vec(&crate::hakim::status()).unwrap()),
                 (Method::Post, "/api/hakim") => match body_of(&mut req, 300).and_then(|b| crate::hakim::ask(&String::from_utf8_lossy(&b))) {
                     Ok(t) => text(200, &t),
