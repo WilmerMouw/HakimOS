@@ -20,7 +20,8 @@ pub fn watch() {
         let name = "adb.exe";
         let bundled = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("platform-tools").join(name)));
         let adb = bundled.filter(|p| p.exists()).unwrap_or(name.into());
-        let _ = std::process::Command::new(adb).args(["shell", "sync; reboot -p"]).creation_flags(0x0800_0000).status();
+        let Some(serial) = crate::tablet_serial(&adb) else { return };
+        let _ = std::process::Command::new(adb).args(["-s", serial.as_str(), "shell", "sync; reboot -p"]).creation_flags(0x0800_0000).status();
     }
     std::thread::spawn(|| unsafe {
         let _ = SetProcessShutdownParameters(0x3ff, 0); // be told early, before the USB stack goes away

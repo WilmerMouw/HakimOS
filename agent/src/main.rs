@@ -296,14 +296,39 @@ fn usb_link(port: String) {
     let cam = format!("tcp:{}", webcam::PORT);
     let mic = format!("tcp:{}", hakim::PORT);
     loop {
-        let _ = std::process::Command::new(&adb).args(["reverse", &spec, &spec]).output();
-        let _ = std::process::Command::new(&adb).args(["reverse", &video, &video]).output();
-        let _ = std::process::Command::new(&adb).args(["reverse", &pcm, &pcm]).output();
-        let _ = std::process::Command::new(&adb).args(["reverse", &share, &share]).output();
-        let _ = std::process::Command::new(&adb).args(["forward", &cam, &cam]).output();
-        let _ = std::process::Command::new(&adb).args(["forward", &mic, &mic]).output();
+        // With a VR headset attached adb refuses commands without a serial, so always address the tablet.
+        if let Some(serial) = tablet_serial(&adb) {
+            let run = |args: &[&str]| {
+                let _ = std::process::Command::new(&adb).args(["-s", serial.as_str()]).args(args).output();
+            };
+            run(&["reverse", spec.as_str(), spec.as_str()]);
+            run(&["reverse", video.as_str(), video.as_str()]);
+            run(&["reverse", pcm.as_str(), pcm.as_str()]);
+            run(&["reverse", share.as_str(), share.as_str()]);
+            run(&["forward", cam.as_str(), cam.as_str()]);
+            run(&["forward", mic.as_str(), mic.as_str()]);
+        }
         std::thread::sleep(Duration::from_secs(3));
     }
+}
+
+// The serial of the tablet among the adb devices. A Samsung (model SM_...) wins; otherwise any device
+// that is not a VR headset (Quest). None when only a headset, or nothing, is attached.
+pub fn tablet_serial(adb: &std::path::Path) -> Option<String> {
+    let out = std::process::Command::new(adb).args(["devices", "-l"]).output().ok()?;
+    let mut others = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines().skip(1) {
+        let mut parts = line.split_whitespace();
+        // HakimOS runs its own adbd from the recovery ramdisk, so the tablet shows as "recovery"; that is fine.
+        let (Some(serial), Some("device" | "recovery")) = (parts.next(), parts.next()) else { continue };
+        if line.contains("model:SM_") {
+            return Some(serial.to_string());
+        }
+        if !line.contains("vr_") && !line.contains("model:Quest") {
+            others.push(serial.to_string());
+        }
+    }
+    others.into_iter().next()
 }
 
 fn serve(stream: TcpStream) {
